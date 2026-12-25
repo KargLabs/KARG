@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KARG</title>
+<link rel="stylesheet" href="kern.css">
+</head>
+<body>
+<nav class="side" id="side" aria-label="KARG">
+  <div class="side-top">
+    <div class="brand" aria-label="KARG">
+    <span class="kmark" aria-hidden="true"></span>
+    <span>KARG</span>
+  </div>
+    <button class="ghost icon" id="side-hide" type="button" aria-label="Hide the sidebar" title="Hide the sidebar">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2.5"/><path d="M8 4v12"/></svg>
+    </button>
+  </div>
+  <button class="side-new" id="new" type="button" title="New chat (⌘N)">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg><span>New chat</span>
+  </button>
+  <div class="side-nav">
+    <button type="button" data-page="trace"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.8"/><circle cx="4" cy="4.5" r="1.4"/><circle cx="16" cy="5" r="1.4"/><circle cx="4.8" cy="15.8" r="1.4"/><circle cx="15.6" cy="15.4" r="1.4"/><path d="M8 8L5 5.4M12.1 8.2L14.9 5.9M8.1 12L5.7 14.7M12 12l2.7 2.5"/></svg><span>Trace</span></button>
+    <button type="button" data-page="chats"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h9A1.5 1.5 0 0 1 16 5.5v6a1.5 1.5 0 0 1-1.5 1.5H9l-3.5 3v-3h0A1.5 1.5 0 0 1 4 11.5z"/></svg><span>Chats</span></button>
+    <button type="button" data-page="folders"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h3.6l1.6 1.8H16a1.5 1.5 0 0 1 1.5 1.5v7.2A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5z"/></svg><span>Folders</span></button>
+    <button type="button" data-page="tasks"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="M10 6.5V10l2.5 1.6"/></svg><span>Agent Tasks</span></button>
+    <button type="button" data-page="agents"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="7" width="12" height="9" rx="2.5"/><path d="M10 7V4M7.8 11v1.2M12.2 11v1.2"/><circle cx="10" cy="3.2" r=".9"/></svg><span>Build an agent</span></button>
+    <button type="button" data-page="skills"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3l1.9 4.1 4.4.5-3.3 3 .9 4.4L10 12.8 6.1 15l.9-4.4-3.3-3 4.4-.5z"/></svg><span>Skills</span></button>
+  </div>
+  <div class="side-label">Chats by folder</div>
+  <div class="recents" id="recents"></div>
+  <div class="awake" id="awake" hidden><div class="grow"><div class="t">Keep this Mac awake</div><div class="d" data-awake-text></div></div></div>
+</nav>
+
+<div class="app">
+<header class="bar">
+  <button class="ghost icon" id="side-show" type="button" aria-label="Show the sidebar" title="Show the sidebar" hidden>
+    <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2.5"/><path d="M8 4v12"/></svg>
+  </button>
+  <div class="pick">
+    <button class="folder" id="folder" type="button" aria-haspopup="menu" aria-expanded="false">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h3.6l1.6 1.8H16a1.5 1.5 0 0 1 1.5 1.5v7.2A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5z"/></svg>
+      <span id="folder-name">KARG</span>
+      <svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 8l4 4 4-4"/></svg>
+    </button>
+    <div class="menu wide" id="folder-menu" role="menu" aria-label="Folders" hidden></div>
+  </div>
+  <div class="pick">
+    <button class="folder" id="model" type="button" title="Choose the model KARG uses" aria-haspopup="menu" aria-expanded="false">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="4.5" width="11" height="11" rx="2.5"/><path d="M8 2.5v2M12 2.5v2M8 15.5v2M12 15.5v2M2.5 8h2M2.5 12h2M15.5 8h2M15.5 12h2"/></svg>
+      <span id="model-name">KARG</span>
+      <svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 8l4 4 4-4"/></svg>
+    </button>
+    <div class="menu" id="model-menu" role="menu" hidden></div>
+  </div>
+  <div class="pick">
+    <button class="folder" id="speed" type="button" title="Choose how fast or how careful KARG is" aria-haspopup="menu" aria-expanded="false">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11 2.5L4.5 11h5l-1 6.5 6.5-8.5h-5z"/></svg>
+      <span id="speed-name">Standard</span>
+      <svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 8l4 4 4-4"/></svg>
+    </button>
+    <div class="menu wide" id="speed-menu" role="menu" hidden></div>
+  </div>
+  <div class="spacer"></div>
+  <button class="ghost" id="phone-btn" type="button" title="Use KARG from your phone" hidden>
+    <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5.5" y="2.5" width="9" height="15" rx="2.2"/><path d="M9 15h2"/></svg>
+    <span id="phone-text">Connect a phone</span>
+  </button>
+  <button class="ghost" id="tools-btn" type="button" title="Tools and skills" aria-controls="drawer" aria-expanded="false">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.3 3.2a3.6 3.6 0 0 0-4.6 4.6l-4.5 4.5a1.6 1.6 0 0 0 2.3 2.3l4.5-4.5a3.6 3.6 0 0 0 4.6-4.6l-2.1 2.1-2-.3-.3-2z"/></svg>
+    Tools<span class="count" id="tools-count"></span>
+  </button>
+  <button class="ghost icon" id="pane-btn" type="button" aria-label="Browser" title="Browser" aria-controls="pane" aria-expanded="false">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.7"/><path d="M3.3 10h13.4M10 3.3c4 4 4 9.4 0 13.4M10 3.3c-4 4-4 9.4 0 13.4"/></svg>
+  </button>
+</header>
+
+<aside class="drawer" id="drawer" aria-label="Tools and skills" hidden>
+  <div class="drawer-head">
+    <h2>Tools</h2>
+    <button class="ghost icon" id="drawer-close" type="button" aria-label="Close tools">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/></svg>
+    </button>
+  </div>
+  <div class="drawer-body">
+    <p class="strict-hint" id="strict-hint" hidden>Abliterated models can search and read web pages without asking. Every other tool starts off, so turn on only what you need. It can only use the folder you picked, and there is no "Always allow".</p>
+    <form class="add" id="add-form">
+      <label for="add-input">Add a tool or skill</label>
+      <div class="add-row">
+        <input id="add-input" type="text" placeholder="npx -y some-mcp-server, a GitHub link or a URL" autocomplete="off" spellcheck="false">
+        <button class="btn primary" type="submit" id="add-go">Add</button>
+      </div>
+      <p class="hint">Paste an install command, a GitHub repository (KARG clones and builds it), a server URL, or an <code>mcpServers</code> config.</p>
+      <div class="install-log" id="install-log" hidden></div>
+    </form>
+
+    <h3>Popular</h3>
+    <div class="catalog" id="catalog"></div>
+
+    <h3>Installed</h3>
+    <div id="servers"></div>
+
+    <h3>Image generator</h3>
+    <p class="hint">Just ask in a chat. It makes posts, flyers, logos, slides and websites from your words, and can use your own photos. It can't make photos, or drawings of people, animals or things.</p>
+    <h3>Your brand</h3>
+    <form id="brand" class="brandform"></form>
+
+    <h3>Skills</h3>
+    <div id="skills"></div>
+    <p class="hint">A skill is a folder with a <code>SKILL.md</code> file. Add one from a GitHub link above; KARG loads it only when a task needs it.</p>
+  </div>
+</aside>
+
+<section class="page" id="page" hidden></section>
+
+<main id="scroll">
+  <div class="col" id="log">
+    <section class="empty" id="empty">
+      <h1>What should we make?</h1>
+      <p>KARG runs on this Mac. It can read and edit files in your folder, run commands after you allow them, and look things up on the web.</p>
+      <button class="where" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h3.6l1.6 1.8H16a1.5 1.5 0 0 1 1.5 1.5v7.2A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5z"/></svg><b></b><span>Pick another folder</span></button>
+      <div class="chips">
+        <button type="button" class="chip">What's in this folder?</button>
+        <button type="button" class="chip">Make an image for my sale</button>
+        <button type="button" class="chip">Make a website for my business</button>
+        <button type="button" class="chip">Search the web for today's top tech news</button>
+      </div>
+    </section>
+  </div>
+  <div class="col waiting" id="waiting" aria-live="polite" hidden></div>
+</main>
+
+<footer class="dock">
+  <div class="tools-off" id="cloud-strip" role="status" hidden><span><strong></strong><span class="d"></span></span><button class="btn" id="cloud-change" type="button" hidden>Change</button></div>
+  <div class="tools-off" id="tools-off" hidden><span><strong>This model can search and read web pages.</strong> Turn on clicking and typing too? Each step asks first.</span>
+    <button class="btn" id="tools-off-on" type="button">Turn on</button><button class="btn quiet" id="tools-off-no" type="button">Not now</button></div>
+  <div class="crew" id="crew" role="group" aria-label="Agents that work on this chat" hidden></div>
+  <form class="composer" id="composer">
+    <div class="tray" id="tray" hidden></div>
+    <div class="row">
+    <button class="tool-btn" id="attach" type="button" aria-label="Attach a picture or document" title="Attach a picture or document (or paste or drop one)">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 9.2l-5.6 5.6a3.6 3.6 0 01-5.1-5.1l6-6a2.4 2.4 0 013.4 3.4l-6 6a1.2 1.2 0 01-1.7-1.7l5.4-5.4"/></svg>
+    </button>
+    <input type="file" id="file" accept="image/*,.pdf,.docx,.md,.txt,.csv,.html,.json,.rtf" multiple hidden>
+    <label class="sr" for="input">Message KARG</label>
+    <textarea id="input" rows="1" placeholder="Ask KARG to do something" autocomplete="off" spellcheck="true"></textarea>
+    <button class="tool-btn" id="mic" type="button" aria-label="Talk instead of typing" title="Talk instead of typing (press again to stop)" hidden>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7.2" y="2.8" width="5.6" height="9.4" rx="2.8"/><path d="M4.6 9.6a5.4 5.4 0 0010.8 0M10 15v2.4"/></svg>
+    </button>
+    <button class="send" id="send" type="submit" aria-label="Send">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.5V4.5M5 9.5l5-5 5 5"/></svg>
+    </button>
+    <button class="stop" id="stop" type="button" aria-label="Stop" hidden>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="6" width="8" height="8" rx="1.5"/></svg>
+    </button>
+    </div>
+  </form>
+  <div class="meta" id="meta">
+    <span class="dot" id="dot"></span><span id="status">Starting</span>
+    <button class="awake-on" id="awake-on" type="button" title="Change this in Agent Tasks" hidden></button>
+    <span class="sep"></span>
+    <span id="stats"></span>
+    <span class="ctx" title="How much of KARG's memory this chat uses"><i id="ctxbar"></i></span>
+  </div>
+</footer>
+
+</div>
+
+<aside class="pane" id="pane" aria-label="Browser" hidden>
+  <div class="pane-grip" id="pane-grip" role="separator" aria-orientation="vertical" aria-label="Browser width" tabindex="0"></div>
+  <form class="pane-bar" id="pane-bar">
+    <button class="ghost icon" data-nav="back" type="button" aria-label="Back" title="Back"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5"/></svg></button>
+    <button class="ghost icon" data-nav="forward" type="button" aria-label="Forward" title="Forward"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg></button>
+    <button class="ghost icon" data-nav="reload" type="button" aria-label="Reload" title="Reload"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 10a5.5 5.5 0 1 1-1.7-4M15.7 3.4v3.2h-3.2"/></svg></button>
+    <input id="pane-url" type="text" aria-label="Web address" placeholder="Search or type an address" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button class="ghost icon" id="pane-out" type="button" aria-label="Open this page in your own browser" title="Open this page in your own browser">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.5 5H5.5A1.5 1.5 0 0 0 4 6.5v8A1.5 1.5 0 0 0 5.5 16h8a1.5 1.5 0 0 0 1.5-1.5v-3M11.5 4H16v4.5M16 4l-6.5 6.5"/></svg>
+    </button>
+    <button class="ghost icon" id="pane-close" type="button" aria-label="Close the browser panel" title="Close the browser panel">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/></svg>
+    </button>
+  </form>
+  <div class="pane-tabs" id="pane-tabs" role="group" aria-label="Open tabs" hidden></div>
+  <div class="pane-view" id="pane-view">
+    <img id="pane-img" alt="" draggable="false" hidden>
+    <textarea id="pane-keys" aria-label="Type into the page. Shift Tab leaves it." autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" hidden></textarea>
+    <div class="pane-empty" id="pane-empty"><p id="pane-note"></p><button class="btn" id="pane-setup" type="button" hidden>Open Tools</button></div>
+  </div>
+</aside>
+
+<script src="kern.js"></script>
+<script src="cloud.js"></script>
+<script src="setup.js"></script>
+<script src="design.js"></script>
+<script src="plans.js"></script>
+<script src="library.js"></script>
+<script src="agents.js"></script>
+<script src="goal.js"></script><script src="team.js"></script>
+<script src="arena.js"></script>
+<script src="qr.js"></script>
+<script src="phone.js"></script>
+<script src="trace.js"></script>
+<script src="map.js"></script>
+<script src="browser.js"></script>
+</body>
+</html>

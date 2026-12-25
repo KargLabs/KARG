@@ -1,0 +1,9 @@
+KARG engine files: libqeng.dylib, libkargset.dylib and kernels.metal in this folder
+Copyright 2026 KARG. All rights reserved.
+
+These files are not open source, and the license of the rest of this repository does not cover them.
+You may use them free of charge, for any purpose, to run KARG, and pass on unchanged copies together with KARG
+or a changed version of KARG, as long as this file stays with them.
+You may not sell them on their own, change them, remove or get around their license check, or take them apart to
+recover their source, except where the law gives you that right.
+They come as they are, without any warranty. To the extent the law allows, KARG is not liable for damage from their use.

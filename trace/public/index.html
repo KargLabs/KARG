@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KARG Trace</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="map" tabindex="0" aria-label="Map of your AI history. Drag to turn it, scroll to zoom, click a dot to read it."></canvas>
+<div id="labels" aria-hidden="true"></div>
+<div id="ring" hidden></div>
+<div id="shade" aria-hidden="true"></div>
+<div id="tip" hidden></div>
+
+<aside id="side" hidden>
+  <header><h1>KARG Trace</h1><p id="totals"></p></header>
+  <form id="find" role="search"><input id="q" type="search" placeholder="Search prompts and replies" aria-label="Search prompts and replies" autocomplete="off"></form>
+  <div id="results" hidden></div>
+  <section id="filters">
+    <h2>Accounts</h2>
+    <ul id="accounts"></ul>
+    <button id="newest" class="row" aria-pressed="false"><i class="swatch newest"></i><span>Newest chat in each project</span></button>
+    <label class="row"><input id="agents" type="checkbox" checked><span>Include helper agents</span></label>
+    <h2><label for="project">Project</label></h2>
+    <select id="project"></select>
+  </section>
+</aside>
+
+<nav id="top" hidden><span id="state" role="status"></span><button id="setup">Connections</button><button id="signout">Sign out</button></nav>
+<article id="card" hidden aria-live="polite"></article>
+
+<footer id="time" hidden>
+  <button id="play" aria-label="Replay from the beginning">Replay</button>
+  <div id="track"><canvas id="bars"></canvas><input id="when" type="range" min="0" max="1000" value="1000" aria-label="Show history up to this date"></div>
+  <output id="date"></output>
+</footer>
+
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<main id="gate" hidden>
+  <form id="signin">
+    <h1>KARG Trace</h1>
+    <p id="gate-text"></p>
+    <label id="name-row">Your name<input id="name" autocomplete="username" maxlength="60"></label>
+    <label>Password<input id="pass" type="password" minlength="8" required></label>
+    <p class="error" id="gate-error" role="alert"></p>
+    <button class="main" id="gate-go"></button>
+  </form>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

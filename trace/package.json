@@ -1,0 +1,13 @@
+{
+  "name": "karg-trace",
+  "version": "0.1.0",
+  "description": "A local map of every AI prompt, response and file, from every tool and account.",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22.15" },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "sync": "node src/sync.mjs",
+    "test": "node --no-warnings --test test/*.test.mjs"
+  }
+}

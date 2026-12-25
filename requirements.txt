@@ -1,0 +1,4 @@
+numpy>=2,<3
+tokenizers>=0.23.3,<1
+cryptography>=51,<52
+websockets>=17,<18

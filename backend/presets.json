@@ -1,0 +1,37 @@
+{
+  "presets": {
+    "flash": {
+      "label": "Flash",
+      "description": "Fastest. Good for quick questions and drafts.",
+      "generic": {
+        "think": false,
+        "max_tokens": 1024
+      },
+      "engine": {
+        "speed": 2.0
+      }
+    },
+    "standard": {
+      "label": "Standard",
+      "description": "Balanced speed and accuracy.",
+      "generic": {
+        "think": false,
+        "max_tokens": 1024
+      },
+      "engine": {
+        "speed": 1.0
+      }
+    },
+    "complex": {
+      "label": "Complex",
+      "description": "Most accurate; thinks before answering (answers take longer to finish).",
+      "generic": {
+        "think": true,
+        "max_tokens": 4096
+      },
+      "engine": {
+        "speed": 0.57
+      }
+    }
+  }
+}
