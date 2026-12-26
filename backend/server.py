@@ -143,7 +143,7 @@ def get_reg():
     global reg
     if reg is None:
         from registry import Registry
-        reg = Registry(settings['workspace'], log_action, emit); reg.level = permission()['level']; reg.set_shared(with_friend)
+        reg = Registry(settings['workspace'], log_action, emit); reg.level = permission()['level']; reg.set_shared(with_friend, friend_level)
         import pictures
         reg.builtin.pictures = pictures.server(settings)
     return reg
@@ -321,6 +321,12 @@ def with_friend():
     """the open chat is shared with a friend, or was: it keeps to its own folder (friends.py)"""
     import friends
     return friends.locked((current['chat'] or {}).get('id'))
+
+
+def friend_level(cid=None):
+    """how much goes ahead in a chat shared with a friend, the open one if no other is named. Never the level of the other chats"""
+    import friends
+    lv = friends.level(cid or (current['chat'] or {}).get('id')); return lv if lv != 'full' or settings.get('friend_full_ok') else 'ask'
 
 
 def seat_key(real):
@@ -1016,6 +1022,7 @@ def set_permission(b):
     """the person picked a level. The first time Full access is chosen, the window explains it and sends understood"""
     level = b.get('level')
     if level not in permissions.LEVELS: raise ValueError('KARG does not know that level.')
+    if b.get('friend'): return set_friend_level(str(b['friend']), level, b.get('understood') is True)
     if level == 'full' and not settings.get('full_ok'):
         if b.get('understood') is not True: return {**permission(), 'explain': True}
         settings['full_ok'] = datetime.datetime.now().isoformat(timespec='seconds')
@@ -1024,16 +1031,28 @@ def set_permission(b):
     emit({'type': 'permission', **permission()}); open_questions(); return permission()
 
 
+def set_friend_level(oid, level, understood):
+    """the same for one objective shared with a friend. It has its own explanation, because here the friend's side can lead to commands on this Mac"""
+    import arena, friends
+    if level == 'full' and not settings.get('friend_full_ok'):
+        if not understood: return {'level': 'ask', 'explain': True}
+        settings['friend_full_ok'] = datetime.datetime.now().isoformat(timespec='seconds'); save_settings()
+    was = arena.share_level(oid, level)
+    if level != was: log_action('permission level with a friend', {'objective': oid, 'from': was, 'to': level}, 'chosen by the person')
+    if friends.HUB: friends.HUB.tell()
+    open_questions(); return {'level': level}
+
+
 def open_questions():
     """a goal's questions that the level now covers count as allowed. What an Abliterated model asked stays open"""
     import arena, goal
-    with_ = {o['id'] for o in arena.load() if o.get('share')}      # shared with a friend: those questions stay the person's, at every level
+    with_ = {o['id']: friend_level(o.get('output')) for o in arena.load() if o.get('share')}      # shared with a friend: the level chosen for that objective
     for oid, g in goal.load().items():
-        for a in goal.open_asks(g) if oid not in with_ else []:
+        for a in goal.open_asks(g):
             if a.get('strict', True): continue
             try: name, args = json.loads(a['key'])
             except (KeyError, TypeError, ValueError): continue
-            if permissions.goes(get_reg().level, name.split('.')[-1], args, settings['workspace']):
+            if permissions.goes(with_.get(oid, get_reg().level), name.split('.')[-1], args, settings['workspace']):
                 try: goal_act('answer', {'id': oid, 'q': a['id'], 'allow': True})
                 except ValueError: pass
 

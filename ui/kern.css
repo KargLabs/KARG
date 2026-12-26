@@ -743,3 +743,5 @@ input.rename { width: 100%; font: inherit; color: inherit; background: transpare
   body[data-at="home"] .composer .row { flex-wrap: wrap; } body[data-at="home"] .composer .row:has(textarea) textarea { order: -1; flex: 1 0 100%; padding: 6px 8px 2px; }
   body[data-at="home"] .composer .row > .pick:has(#perm) { margin-left: auto; }
 }
+
+.permsel { flex: none; height: 36px; padding: 0 10px; font: inherit; font-size: 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; }

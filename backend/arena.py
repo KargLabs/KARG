@@ -185,6 +185,14 @@ def share(oid, sid, folder, may):
         o.update(output=c['id'], share={'id': sid, 'folder': folder, 'was': was}); library._write(FILE, os_); return c['id']
 
 
+def share_level(oid, level):
+    """how much goes ahead without asking in the shared output chat, on this Mac only. A new share starts on Ask me first again (share() makes the dict anew)"""
+    with _lock:
+        os_ = load(); o = next((x for x in os_ if x['id'] == oid and x.get('share')), None)
+        if not o: raise ValueError('That objective is not shared with a friend.')
+        was = o['share'].get('level') or 'ask'; o['share']['level'] = level; library._write(FILE, os_); return was
+
+
 def _spot(o, base):
     """the folder most of its chats and tasks work in. None yet: one of its own in KARG's folder"""
     if o.get('share'): os.makedirs(o['share']['folder'], exist_ok=True); return o['share']['folder']

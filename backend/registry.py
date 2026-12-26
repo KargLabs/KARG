@@ -300,9 +300,13 @@ class Registry:
             json.dump(cfg, fh, indent=1)
         os.replace(tmp, CONFIG)
 
-    def set_shared(self, f):
-        """f(): is the open chat shared with a friend?"""
-        self.shared = self.builtin.shared = f
+    def set_shared(self, f, level=lambda: 'ask'):
+        """f(): is the open chat shared with a friend? level(): what the person chose for that one (server.friend_level)"""
+        self.shared = self.builtin.shared = f; self.shared_level = level
+
+    def now(self):
+        """the level that counts in the open chat"""
+        return self.shared_level() if self.shared() else self.level
 
     def set_strict(self, on):
         self.strict = self.builtin.strict = bool(on); self.new_chat()
@@ -617,8 +621,7 @@ class Registry:
 
     def goes(self, name, args):
         """may this step go ahead without a question because of the level the person chose? name: the tool's own name"""
-        if self.shared(): return False                  # a friend's words feed into this chat: here every step that would ask, asks (friends.py)
-        return not self.strict and permissions.goes(self.level, name, args or {}, self.builtin.workspace)
+        return not self.strict and permissions.goes(self.now(), name, args or {}, self.builtin.workspace)
 
     def out_why(self, e, args):
         """ordinary models: why this step asks although reading and "Always allow" don't (outbound.py), or None"""

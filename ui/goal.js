@@ -73,7 +73,7 @@ function goalOpen(o, box, by) {
     <div class="inline"><label>Time limit<select name="hours"><option value="2">2 hours</option><option value="8">8 hours</option><option value="24">1 day</option><option value="72">3 days</option></select></label>
       <label>Cloud AI limit<select name="steps"><option value="0">None, stay on this Mac</option><option value="20">20 steps</option><option value="40">40 steps</option><option value="100">100 steps</option></select></label>
       <label>Commands<select name="ask"><option value="risky">Ask about risky ones</option><option value="every">Ask about every one</option></select></label></div>
-    ${perm.level === 'full' && !o.share ? `<p class="hint">${PERM_ALL}</p>` : ''}
+    ${((o.share && friendLevel(o.share.chat)) || perm).level === 'full' ? `<p class="hint">${PERM_ALL}</p>` : ''}
     <p class="hint to" role="status"></p>
     <label class="more"><span class="sw"><input name="more" type="checkbox"><i></i></span><span><b>Keep improving after it's done</b><span class="hint">Goes on until you stop it or it reaches a limit.</span></span></label>
     <p class="err" role="alert" hidden></p>

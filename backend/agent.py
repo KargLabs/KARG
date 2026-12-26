@@ -135,7 +135,7 @@ class Base:
         if longjob.allows(job, name, args, why):
             return True
         own = entry.get('name') or name
-        if not why and own != 'run' and self.reg.level == 'free' and not strict:
+        if not why and own != 'run' and self.reg.now() == 'free' and not strict:
             hint = 'This can make your Mac run something by itself, so it counts as the terminal.' if own in permissions.CHANGES else 'This tool can run commands, so it counts as the terminal.'
         else: hint = ''
         if (self.reg.job or {}).get('goal'):                 # a goal goes on without the answer, for every model

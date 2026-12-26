@@ -6,7 +6,7 @@ const EYE = friendIcon('<path d="M2.5 10S5.3 5 10 5s7.5 5 7.5 5-2.8 5-7.5 5-7.5-
 const PAIR = '<span class="duo" aria-hidden="true"><span class="helm"><i></i></span><span class="helm theirs"><i></i></span></span>';
 const friendShare = (id) => ((friendsS || {}).shares || []).find((s) => s.id === id);
 const friendHere = () => curChat.id && ((friendsS || {}).shares || []).find((s) => s.state === 'on' && s.chat === curChat.id);      // the open chat is shared right now
-const friendKept = () => !!curChat.id && ((friendsS || {}).kept || []).includes(curChat.id);                                                  // it is, or was: it always asks first (permissions.js)
+const friendLevel = (cid) => cid && ((friendsS || {}).levels || {})[cid] || null;                                                             // it is, or was: how much goes ahead there without asking (permissions.js)
 const friendName = (s) => (s.friend && s.friend.name) || 'Your friend';
 const friendProblem = (s) => ({ pro: 'One of you needs KARG Pro for this. It starts by itself once one of you has it.', off: 'The service that links your Macs is taking a break. KARG tries again by itself.', offline: 'KARG can’t reach the internet right now. It tries again by itself.' }[s.problem] || '');
 
@@ -37,7 +37,7 @@ function friendSwitch(box, title, sub, on, change) { const l = box.appendChild(e
 const friendAvatar = (name, theirs) => { const a = el('span', 'who-av' + (theirs ? ' theirs' : '')); a.textContent = ([...(name || '?')][0] || '?').toUpperCase(); a.setAttribute('aria-hidden', 'true'); return a; };
 function friendPrivate(det) {
   friendFacts(det, 'Your friend sees', EYE, ['The goal and its parts', 'The output chat, and the names of your agents', 'Documents you switch on']);
-  friendFacts(det, 'Stays yours', LOCK, ['Every other objective, chat and file', 'Your Trace map and history', 'Your models, AI accounts and other Macs', 'Your OK: only you can allow what your agents do on your Mac']);
+  friendFacts(det, 'Stays yours', LOCK, ['Every other objective, chat and file', 'Your Trace map and history', 'Your models, AI accounts and other Macs', 'Permissions: only you choose what your agents may do on your Mac']);
 }
 
 // ---- the owner's side ----
@@ -136,13 +136,19 @@ function friendHeld(s, x) {                           // something of yours that
   c.children[2].textContent = x.text.length > 400 ? x.text.slice(0, 400) + '…' : x.text; c.children[2].hidden = !x.text; c.children[3].textContent = x.files.length ? `With ${x.files.length > 3 ? plural(x.files.length, 'file') : andList(x.files)}` : ''; c.children[3].hidden = !x.files.length;
   const row = c.lastChild, go = (send) => () => friendDo('held', { id: s.id, held: x.id, send }); friendBtn(row, `Send to ${who}`, go(true), '', 'held-yes:' + x.id); friendBtn(row, 'Keep it here', go(false), '', 'held-no:' + x.id); return c;
 }
+function friendPerm(det, s) {                         // the same choice as the button in the output chat, where the questions are answered
+  const now = friendLevel(s.chat); if (!now) return;
+  det.appendChild(el('h3')).textContent = 'Permissions on this Mac'; const w = det.appendChild(el('select', 'permsel')), d = det.appendChild(el('p', 'd')); w.setAttribute('aria-label', 'Permissions on this Mac'); w.dataset.k = 'friend-perm:' + s.id;
+  LEVELS.forEach(([id, name]) => { const x = w.appendChild(el('option')); x.value = id; x.textContent = name; }); w.value = now.level; d.textContent = FRIEND_LEVELS[now.level];
+  w.onchange = async () => { const go = w.value; w.value = now.level; if (await permPick(go, now.oid)) await arenaFresh(); };
+}
 function friendDet(det, o) {                          // the right: how far it is, who is there, what each side sees
   const s = o.share, who = friendName(s), done = s.parts.filter((p) => p.state === 'done').length, all = s.parts.length, f = s.friend, guest = s.role === 'guest';
   const h = det.appendChild(el('div', 'togeth', '<div><h2>Together</h2><span></span></div><div class="goal-bar"><i></i></div>')); h.querySelector('div > span').textContent = all ? `${done} of ${all} parts done` : 'No parts yet'; h.querySelector('i').style.width = (all ? done / all * 100 : 0) + '%';
   const person = (name, text, theirs) => { const p = det.appendChild(el('div', 'person', '<div><b></b><span class="d"></span></div>')); p.prepend(friendAvatar(theirs ? who : (friendsS || {}).name, theirs)); p.querySelector('b').textContent = name; p.querySelector('.d').textContent = text; };
   person('You', friendProblem(s) || 'Here now'); person(who, s.here ? 'Here now' : f.asleep ? 'Mac asleep' : 'Not here right now', true); if (s.waiting) det.appendChild(el('p', 'd')).textContent = `${plural(s.waiting, 'message')} waiting. ${who} gets ${s.waiting > 1 ? 'them' : 'it'} when their Mac is back.`; if (s.coming) det.appendChild(el('p', 'd')).textContent = `${plural(s.coming, 'file')} on the way to this Mac.`;
   if (all) { det.appendChild(el('h3')).textContent = 'Parts'; const u = det.appendChild(el('ul', 'facts parts')); s.parts.forEach((p) => { const li = u.appendChild(el('li', p.state === 'done' ? 'done' : '', friendIcon(`<circle cx="10" cy="10" r="7"/>${p.state === 'done' ? '<path d="M6.6 10.3l2.4 2.4 4.6-5"/>' : ''}`) + '<span><b></b><span class="d"></span></span>')); li.querySelector('b').textContent = p.text; li.querySelector('.d').textContent = p.team === 'free' ? 'Nobody yet' : p.who ? `${p.who}, ${p.mine ? 'your team' : `${who}’s team`}` : p.mine ? 'Your team' : `${who}’s team`; }); }
-  goalSide(o, det); const team = det.appendChild(arenaWho(o)); team.firstChild.textContent = 'Your agents on this'; team.lastChild.remove();
+  friendPerm(det, s); goalSide(o, det); const team = det.appendChild(arenaWho(o)); team.firstChild.textContent = 'Your agents on this'; team.lastChild.remove();
   if (!guest && o.docs.length) { det.appendChild(el('h3')).textContent = `Documents ${who} can open`; const box = det.appendChild(el('div', 'pals')); o.docs.forEach((d) => { friendSwitch(box, d.name, '', s.docs.includes(d.name), (on) => friendDo('docs', { id: s.id, docs: on ? [...s.docs, d.name] : s.docs.filter((x) => x !== d.name) })).input.dataset.k = 'give:' + d.name; }); }
   friendFacts(det, 'You both see', EYE, ['The goal and its parts', 'The output chat and what’s in it']); friendFacts(det, 'Only you see', LOCK, ['Your other work, files and chats', 'Which models and accounts your agents use']);
   friendBtn(det, guest ? 'Leave' : 'Stop working together', () => { if (confirm(`${guest ? 'Leave this objective?' : `Stop working with ${who}?`} The link between your Macs ends right away. You each keep what’s already in the output chat.`)) return friendDo('stop', { id: s.id }); }, 'bad', 'friend-stop:' + o.id);

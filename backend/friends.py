@@ -13,7 +13,7 @@ both teams make comes together in one output chat that both people see. See FRIE
 File: friends.json {name, shares: [{id, oid, role: host|guest, state: invite|join|words|on|ended, room, token, key, ...}]}. Only this user can read it.
 The posts of an objective are kept in friends/<id>/posts.json and come into its output chat like the results of other chats (arena.fresh)."""
 import hashlib, json, os, random, re, secrets, shutil, subprocess, sys, threading, time, urllib.parse, uuid
-import phone, safety
+import permissions, phone, safety
 from phone import Lock, agree, b64, dh, hkdf, load_pub, new_key, raw_pub, sha, unb64
 
 SUPPORT = phone.SUPPORT
@@ -662,7 +662,7 @@ class Hub:
                 out.append({'id': s['id'], 'oid': s.get('oid'), 'chat': chats.get(s.get('oid')), 'role': s['role'], 'state': s['state'], 'link': s.get('link', ''), 'left': max(0, int(s['exp'] - time.time())), 'title': s.get('title', ''), 'note': s.get('note', ''), 'words': l.words if on and l.words else None, 'here': on,
                             'problem': l.problem if l else '', 'friend': {'name': p.get('name', ''), 'agents': p.get('agents') or [], 'work': p.get('work', 'idle'), 'asleep': bool(p.get('asleep')) and not on, 'pro': None}, 'docs': s['docs'], 'waiting': len([x for x in s['out'] if x['e'].get('k') == 'post']) if s['state'] == 'on' and not on else 0,
                             'held': [{k: h[k] for k in ('id', 'text', 'who', 'why')} | {'files': [f[0] for f in h['files']]} for h in s['held']], 'coming': len(s['want']), 'ais': s.get('ais'), 'parts': (self.host.parts(s) if s['state'] == 'on' else [])})
-        return {'kept': list(chats.values()), 'offered': bool(self.addr), 'name': self.d.get('name') or self.host.my_name(), 'pro': self.host.pro(), 'shares': out}
+        return {'kept': list(chats.values()), 'levels': {c: {'oid': o, 'level': self.host.g['friend_level'](c)} for o, c in chats.items() if c}, 'full_known': bool(self.host.g['settings'].get('friend_full_ok')), 'offered': bool(self.addr), 'name': self.d.get('name') or self.host.my_name(), 'pro': self.host.pro(), 'shares': out}
 
 
 # ---------- what this needs of KARG ----------
@@ -841,7 +841,7 @@ def begin(g):
     HUB = Hub(Host(g), os.environ.get('KARG_PHONE_ADDR') or phone.ADDR, lambda: g['emit']({'type': 'friends'})); HUB.start(); return HUB
 
 
-_locked = [None, frozenset()]
+_locked = [None, {}]
 
 
 def locked(cid):
@@ -850,8 +850,13 @@ def locked(cid):
     if not cid: return False
     try: m = os.stat(arena.FILE).st_mtime_ns
     except OSError: return False
-    if _locked[0] != m: _locked[:] = [m, frozenset(o.get('output') for o in arena.load() if o.get('share'))]
+    if _locked[0] != m: _locked[:] = [m, {o.get('output'): o['share'].get('level') for o in arena.load() if o.get('share')}]
     return cid in _locked[1]
+
+
+def level(cid):
+    """how much goes ahead without asking in this shared chat (permissions.py). Only this Mac's person sets it, for each objective, and it is never sent to the friend"""
+    lv = _locked[1].get(cid) if locked(cid) else None; return lv if lv in permissions.LEVELS else 'ask'
 
 
 def cant(name): return f'{name} can\'t be kept to one folder yet, so it can\'t work with a friend. Choose Claude Code or a model on this Mac'

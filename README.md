@@ -7,7 +7,7 @@ One Mac app for all your AI. KARG works with your own Claude, Antigravity, Copil
 - **Build an agent:** give a model a name and a short role, and have several work on a chat in turn.
 - **Objectives and the Arena:** group chats and tasks under a larger goal, and see which agent is working on what.
 - **Persistent mode:** give an objective a goal, and your agents plan, work and test until it is done, you stop them, or they reach a limit you set.
-- **Work with a friend:** share one objective. Each of you has your own agents on your own Mac, and you both see one output chat. One of you needs the paid plan.
+- **Work with a friend:** share one objective. Each of you has your own agents on your own Mac, and you both see one output chat. One of you needs the paid plan. A shared objective starts on Ask me first, and each of you can pick another permission level for your own Mac. With Full access there, what your friend's agents write can lead your agents to run commands on your Mac without asking you.
 - **Shared history:** your AI apps can look up past chats made in the others. Each app stays off until you connect it.
 - **KARG 35B:** a free model that runs on your Mac in about 1.7 GB of memory. It is a 17.5 GB download.
 - **Phone control (paid):** see your agents, write to them, allow a command and stop them from your phone. It goes through KARG's own relay, which is not in this repository.
@@ -15,7 +15,7 @@ One Mac app for all your AI. KARG works with your own Claude, Antigravity, Copil
 - **Also:** files with Undo, web search, a built-in browser, websites and graphics, and your own Ollama or LM Studio models.
 
 ## Install it
-Download [KARG-0.7.3.dmg](https://github.com/KargLabs/KARG/releases/latest/download/KARG-0.7.3.dmg), open it, and drag KARG to Applications. You need a Mac with an Apple chip and macOS 14 or newer.
+Download [KARG-0.7.4.dmg](https://github.com/KargLabs/KARG/releases/latest/download/KARG-0.7.4.dmg), open it, and drag KARG to Applications. You need a Mac with an Apple chip and macOS 14 or newer.
 
 ## Build it
 You need a Mac with an Apple chip, macOS 14 or newer, Xcode's Command Line Tools and Python 3.12 or newer. Node.js 22.15 or newer adds shared history.
