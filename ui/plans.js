@@ -101,9 +101,9 @@ function planLine(s) {
   if (s.state === 'past_due') return `Your last payment didn't go through. Update your card by ${planDay(s.until)} to keep the paid models.`;
   return `All models, ${s.cents ? dollars(s.cents) + ' a ' + s.interval + ', ' : ''}renews ${planDay(s.renews)}`;
 }
-// the plan part of the model menu; returns false when there is none, so the menu shows the free or key lines
-function planMenu(lic) {
-  const s = lic.sub, item = (t, go) => { const b = menu.appendChild(el('button', '', '<span class="tick"></span><span></span>')); b.type = 'button'; b.children[1].textContent = t; b.onclick = () => { closeMenu(); go(); }; };
+// the plan part of the model menu and of Settings; returns false when there is none, so the menu shows the free or key lines
+function planMenu(lic, menu, done) {
+  const s = lic.sub, item = (t, go) => { const b = menu.appendChild(el('button', '', '<span class="tick"></span><span></span>')); b.type = 'button'; b.children[1].textContent = t; b.onclick = () => { done(); go(); }; };
   if (lic.plan === 'paid' && s) {
     menu.appendChild(el('div', 'empty-note' + (s.state === 'past_due' ? ' bad' : ''))).textContent = planLine(s);
     item(s.state === 'past_due' ? 'Update your card…' : 'Manage plan, card and receipts…', () => planManage(false));

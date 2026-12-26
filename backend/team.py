@@ -49,8 +49,21 @@ def save(d):
     return old
 
 
+_gone = {}                              # agents deleted since KARG opened: id -> (its place, the agent), for Undo
+
+
 def remove(aid):
-    with _lock: _write([a for a in load() if a['id'] != aid])
+    with _lock:
+        items = load(); _gone.update({a['id']: (i, a) for i, a in enumerate(items) if a['id'] == aid}); _write([a for a in items if a['id'] != aid])
+
+
+def restore(aid):
+    with _lock:
+        items = load()
+        if aid not in _gone: raise ValueError('This agent can no longer be brought back.')
+        i, a = _gone[aid]
+        if any(x['name'].lower() == a['name'].lower() for x in items): raise ValueError(f'You already have an agent called {a["name"]}.')
+        items.insert(i, a); _write(items); del _gone[aid]; return a
 
 
 PLAIN = 'ai:'

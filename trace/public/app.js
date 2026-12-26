@@ -18,6 +18,20 @@ async function api(path, body) {
   return j;
 }
 
+// Inside KARG (?in=karg) the page has no ground of its own and wears KARG's look. Its Home shows only the map, in a small square
+// (&tile=1): nothing to press, fewer frames, a softer picture. KARG changes between the two with kargMode, without loading the page again.
+const inKarg = new URLSearchParams(location.search), root = document.documentElement; let tile = inKarg.get('tile') === '1';
+if (inKarg.get('in') === 'karg') root.classList.add('karg');
+root.classList.toggle('tile', tile);
+window.kargMode = (small) => {
+  if (tile === !!small) return;
+  tile = !!small; root.classList.toggle('tile', tile); mouse = null; touched = -1e9; $('tip').hidden = true; labels.forEach((l) => { l.w = 0; });
+  if ($('dialog').open) $('dialog').close();
+  if (!$('card').hidden) closeCard();
+  goal.look = [0, 0, 0]; goal.dist = home(); if (data && !tile) requestAnimationFrame(drawBars);
+};
+let drag = null, spin = 0, touched = -1e9, pinch = 0, mouse = null, lastPick = 0, labels = [];
+
 const canvas = $('map');
 let map = null, broken = '';
 try { map = createMap(canvas); } catch (e) { broken = e.message; }
@@ -69,13 +83,14 @@ $('project').onchange = (e) => { state.project = e.target.value; apply(); };
 
 /* ---------- time ---------- */
 let bins = [];
+const hot = getComputedStyle(root).getPropertyValue('--hot').trim() || '#ff9a52';
 function drawBars() {
   const c = $('bars'), w = c.clientWidth * 2, h = c.clientHeight * 2, x = c.getContext('2d');
   if (!w) return;
   c.width = w; c.height = h; bins = new Array(Math.min(160, Math.floor(w / 10))).fill(0);
   for (let i = 0; i < data.prompts; i++) bins[Math.min(bins.length - 1, Math.floor(data.time[i] * bins.length))]++;
   const top = Math.max(1, ...bins), step = w / bins.length;
-  bins.forEach((b, i) => { x.fillStyle = i / bins.length <= now ? '#ff9a52' : '#ffffff30'; const t = b ? Math.max(3, Math.sqrt(b / top) * h) : 1; x.fillRect(i * step + 1, h - t, step - 2, t); });
+  bins.forEach((b, i) => { x.fillStyle = i / bins.length <= now ? hot : '#ffffff30'; const t = b ? Math.max(3, Math.sqrt(b / top) * h) : 1; x.fillRect(i * step + 1, h - t, step - 2, t); });
   $('date').textContent = data.prompts ? date((data.t0 + Math.min(1, now) * (data.t1 - data.t0)) * 1000) : '';
 }
 const setNow = (v) => { now = v >= 1 ? 1.01 : v; $('when').value = Math.min(1000, v * 1000); drawBars(); };
@@ -111,7 +126,7 @@ async function openTurn(id, fly) {
     el('footer', {}, go(t.prev, 'Earlier', ''), copy, go(t.next, 'Later', '')));
   c.hidden = false; c.querySelector('.scroll').scrollTop = 0;
 }
-function closeCard() { $('card').hidden = true; selected = null; apply(); goal.look = [0, 0, 0]; goal.dist = HOME; canvas.focus({ preventScroll: true }); }
+function closeCard() { $('card').hidden = true; selected = null; apply(); goal.look = [0, 0, 0]; goal.dist = home(); canvas.focus({ preventScroll: true }); }
 
 /* ---------- search ---------- */
 let typing = 0;
@@ -132,8 +147,7 @@ $('q').oninput = () => { clearTimeout(typing); typing = setTimeout(find, 180); }
 $('find').onsubmit = (e) => { e.preventDefault(); find(); };
 
 /* ---------- moving around ---------- */
-const HOME = 50, goal = { look: [0, 0, 0], dist: HOME };
-let drag = null, spin = 0, touched = -1e9, pinch = 0, mouse = null, lastPick = 0;
+const home = () => (tile ? 38 : 50), goal = { look: [0, 0, 0], dist: home() };
 const fingers = new Map();
 const settle = () => { touched = performance.now(); };
 canvas.onpointerdown = (e) => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); drag = { x: e.clientX, y: e.clientY, moved: 0 }; settle(); };
@@ -175,13 +189,12 @@ function hover(t) {
   tip.hidden = false;
   tip.style.left = `${Math.min(innerWidth - tip.offsetWidth - 12, mouse[0] + 16)}px`; tip.style.top = `${Math.min(innerHeight - tip.offsetHeight - 12, mouse[1] + 16)}px`;
 }
-let labels = [];
 function drawLabels() { labels = data.labels.map((l) => { const e = el('span', { textContent: l.name }); return { ...l, e }; }); $('labels').replaceChildren(...labels.map((l) => l.e)); }
 function placeLabels() {
   const o = [0, 0, 0], used = [], right = $('card').hidden ? innerWidth - 10 : $('card').offsetLeft;
   for (const l of labels) {
     const ok = map.toScreen(map.where(l.at, l.spin), o) && !hits, w = l.w ||= l.e.offsetWidth, x = o[0] - w / 2, y = o[1] - 10;
-    const clear = ok && x > 300 && x + w < right && y > 56 && y < innerHeight - 90 && !used.some((u) => Math.abs(u[1] - y) < 22 && x < u[0] + u[2] + 8 && u[0] < x + w + 8);
+    const clear = ok && x > (tile ? 6 : 300) && x + w < right && y > (tile ? 2 : 56) && y < innerHeight - (tile ? 22 : 90) && !used.some((u) => Math.abs(u[1] - y) < 22 && x < u[0] + u[2] + 8 && u[0] < x + w + 8);
     if (clear) used.push([x, y, w]);
     l.e.style.opacity = clear ? Math.max(0.3, Math.min(1, 1.5 - o[2] / 62)) : 0; l.e.style.transform = `translate(${x}px, ${y}px)`;
   }
@@ -196,10 +209,10 @@ function placeRing() {
 let last = 0, slow = 0, quality = 1, turn = 0, pace = 1;
 function frame(t) {
   requestAnimationFrame(frame);
-  if (document.hidden || !map) return;
+  if (document.hidden || !map || tile && t - last < 38) return;
   const dt = Math.min(0.1, (t - last) / 1000); last = t;
   // Slower computers get a softer picture instead of a stuttering one.
-  if (dt > 0.05) slow++; else slow = Math.max(0, slow - 0.5);
+  if (dt > (tile ? 0.09 : 0.05)) slow++; else slow = Math.max(0, slow - 0.5);
   if (slow > 30 && quality > 0.5) { quality -= 0.25; slow = 0; }
   const ease = 1 - Math.exp(-dt * 4.5);
   map.cam.dist += (goal.dist - map.cam.dist) * ease; for (let i = 0; i < 3; i++) map.cam.look[i] += (goal.look[i] - map.cam.look[i]) * ease;
@@ -208,8 +221,8 @@ function frame(t) {
   // The dots wait while you point at one or read one, so that they are easy to click.
   pace += ((selected || canvas.classList.contains('over') ? 0 : 1) - pace) * Math.min(1, dt * 5); if (!reduced) turn += pace * dt;
   if (playing && data) { const v = Math.min(1, now + dt / 24); setNow(v); if (v >= 1) stop(); }
-  map.draw(reduced ? 0 : t / 1000, now, quality, turn);
-  if (data?.n) { hover(t); placeLabels(); placeRing(); }
+  map.draw(reduced ? 0 : t / 1000, now, tile ? quality * Math.min(1, 1.5 / (devicePixelRatio || 1)) : quality, turn);
+  if (data?.n) { if (!tile) hover(t); placeLabels(); placeRing(); }
 }
 requestAnimationFrame(frame);
 addEventListener('resize', () => data && drawBars());
@@ -222,7 +235,7 @@ async function watch() {
     const s = await api('status');
     if (s.version !== version && !playing) await load();
     say(!s.progress.idle ? `Reading ${toolName(s.progress.source)}, ${s.progress.done + 1} of ${s.progress.total}` : s.synced ? 'Up to date' : 'Looking for your chats');
-    if (s.progress.idle && s.synced && !graph.sessions.length && !$('dialog').open && !watch.told) { watch.told = true; openSetup(); }
+    if (s.progress.idle && s.synced && !graph.sessions.length && !$('dialog').open && !tile && !watch.told) { watch.told = true; openSetup(); }
   } catch { if ($('gate').hidden) say('KARG Trace has stopped. Open it again to continue.'); }
 }
 setInterval(watch, 4000);
@@ -302,12 +315,12 @@ $('setup').onclick = openSetup;
 /* ---------- sign in ---------- */
 let first = false;
 function showGate() {
-  $('gate').hidden = false; for (const id of ['side', 'top', 'time', 'card']) $(id).hidden = true;
+  $('gate').hidden = $('locked').hidden = false; for (const id of ['side', 'top', 'time', 'card']) $(id).hidden = true;
   if ($('dialog').open) $('dialog').close();
   $('gate-text').textContent = first ? 'Every prompt, reply and file from all of your AI tools, on one map. It stays on this computer. Choose a name and password to begin.' : 'Your map is locked.';
   $('name-row').hidden = !first; $('gate-go').textContent = first ? 'Create my map' : 'Sign in'; $('pass').autocomplete = first ? 'new-password' : 'current-password';
 }
-async function enter() { $('gate').hidden = true; for (const id of ['side', 'top', 'time']) $(id).hidden = false; await load(); watch(); }
+async function enter() { $('gate').hidden = $('locked').hidden = true; for (const id of ['side', 'top', 'time']) $(id).hidden = false; await load(); watch(); }
 $('signin').onsubmit = async (e) => {
   e.preventDefault(); $('gate-error').textContent = '';
   try { await api('signin', { name: $('name').value, pass: $('pass').value }); $('pass').value = ''; first = false; await enter(); } catch (x) { $('gate-error').textContent = x.message; }

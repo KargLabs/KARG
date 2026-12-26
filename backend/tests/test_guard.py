@@ -90,6 +90,7 @@ class Reg:
     def find(s, n): return {'server': 'github' if n.startswith('search_') else None}
     def fix_keys(s, n, a): return a
     def needs_approval(s, n, a): return False
+    def goes(s, n, a): return False
     def call(s, n, a): s.ran.append((n, a)); return 'Iowa State Fair\nhttps://iowastatefair.example\nnew contests'
 ev = []
 b = agent.Base(ev.append, Reg(), '/dev/null'); b.guard.reset(Q)

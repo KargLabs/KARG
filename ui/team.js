@@ -1,5 +1,5 @@
-// The picture of an objective: the lead agent on top, lines down to the others, and under each one what it does now. It only draws what
-// arena.py and goal.py report: who works, who waits for an OK, what is done. A click opens the work.
+// The ring of an objective: the lead agent in the middle, lines out to the others, and under each one what it does now. It only draws what
+// arena.py and goal.py report: who works, who waits for an OK, what is done. A click shows that agent on the right (arena.js).
 const picShort = (a) => a.ai && a.ai !== a.name ? a.ai.startsWith(a.name + ', ') ? a.ai.slice(a.name.length + 2) : a.ai : '';
 const PIC_RANK = ['waiting', 'working', 'loading', 'failed', 'next', 'stopped', 'done', 'idle'], PIC_MOST = 7;
 
@@ -30,22 +30,20 @@ function picNodes(o) {
 }
 const picWord = (s) => s === 'idle' ? 'Ready' : WORDS[s];
 
+const RING = [[[82, 47]], [[18, 47], [82, 47]], [[19, 19], [81, 19], [81, 67]], [[19, 19], [81, 19], [19, 67], [81, 67]]];      // where up to four stand, in % of the ring
+const RING_MORE = [[11, 19], [89, 19], [11, 67], [89, 67], [31, 19], [69, 19], [31, 67]];                            // and five to seven, smaller
 function arenaPicture(o) {
-  const all = picNodes(o), box = el('div', 'pic'); if (!all.length) { box.hidden = true; return box; }
-  const [lead, ...rest] = all, kids = rest.slice(0, PIC_MOST), n = kids.length;
-  box.classList.toggle('on', !!(o.goal && o.goal.live) || all.some((a) => ['working', 'loading'].includes(a.state))); box.setAttribute('role', 'group'); box.setAttribute('aria-label', `Who does what for ${o.name}`);
-  const node = (a, top) => {
-    const b = el('button', `pic-node s-${a.state}${top ? ' lead' : ''}`, `<span class="helm"><i></i></span><b></b><span class="ai"></span><span class="job"><svg viewBox="0 0 16 16" aria-hidden="true">${MARKS[a.state] || '<circle cx="8" cy="8" r="2.4"/>'}</svg><span class="st"></span><span class="what"></span></span>`); b.type = 'button';
-    b.dataset.k = `pic:${o.id}:${a.id || a.name}`; b.querySelector('b').textContent = a.name; const ai = b.querySelector('.ai'); ai.textContent = a.ai; ai.hidden = !a.ai;
-    b.querySelector('.st').textContent = picWord(a.state); b.querySelector('.what').textContent = a.text + (a.more ? `, and ${a.more} more` : '');
-    b.title = a.text; b.disabled = !a.chat && !a.output; b.onclick = () => a.output ? [...page.querySelectorAll('[data-k]')].find((x) => x.dataset.k === 'output:' + o.id).click() : openChat(a.chat); return b;
+  const all = picNodes(o), [lead, ...rest] = all, kids = rest.slice(0, PIC_MOST), n = kids.length, spots = n > 4 ? RING_MORE : RING[n - 1] || [];
+  const box = el('div', 'ring' + (n > 4 ? ' many' : '')); box.setAttribute('role', 'group'); box.setAttribute('aria-label', `Who does what for ${o.name}`);
+  const line = (k, [x, y]) => `<path class="s-${k.state}" vector-effect="non-scaling-stroke" d="${y === 47 ? `M50 47L${x} 47` : y < 47 ? `M50 47C50 ${y + 4} ${x > 50 ? 62 : 38} ${y} ${x} ${y}` : `M50 47C${x > 50 ? 70 : 30} 47 ${x} 50 ${x} ${y}`}"/>`;
+  box.innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${[[49, 48], [44.5, 42.5], [40, 37]].map(([a, b]) => `<ellipse vector-effect="non-scaling-stroke" cx="50" cy="50" rx="${a}" ry="${b}"/>`).join('')}${kids.map((k, i) => line(k, spots[i])).join('')}</svg>`;
+  if (!all.length) { box.appendChild(el('p', 'nobody')).textContent = 'Nobody is on this job yet. Choose who works on it, or add a chat or task.'; return box; }
+  const node = (a, [x, y], top) => {
+    const key = 'a:' + (a.id || a.name), b = el('button', `spot s-${a.state}${top ? ' lead' : ''}`, `<span class="helm"><i></i>${MARKS[a.state] ? `<svg viewBox="0 0 16 16" aria-hidden="true">${MARKS[a.state]}</svg>` : ''}</span><b></b><span class="st"></span><span class="what"></span>`); b.type = 'button';
+    b.dataset.k = `pic:${o.id}:${key}`; b.style.left = x + '%'; b.style.top = y + '%'; b.setAttribute('aria-pressed', String(arenaSel === key)); b.querySelector('b').textContent = a.name;
+    b.querySelector('.st').textContent = picWord(a.state); b.querySelector('.what').textContent = a.text + (a.more ? `, and ${a.more} more` : ''); b.title = a.text; b.onclick = () => arenaTo(o.id, arenaSel === key ? null : key); return b;
   };
-  if (n) box.appendChild(el('p', 'pic-label')).textContent = 'Lead agent';
-  box.appendChild(node(lead, true)); if (!n) return box;
-  const drop = (i) => n < 3 ? 0 : Math.round(34 * (1 - Math.abs(2 * (i + .5) / n - 1)));      // the outer ones hang higher than the middle
-  const row = el('div', 'pic-row'); row.style.setProperty('--n', n);
-  const lines = el('div', 'pic-lines', `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${kids.map((k, i) => `<path class="s-${k.state}" vector-effect="non-scaling-stroke" d="M50 0L${((i + .5) / n * 100).toFixed(2)} ${(100 * (56 + drop(i)) / 90).toFixed(1)}"/>`).join('')}</svg>`);
-  kids.forEach((k, i) => { const b = node(k); b.style.setProperty('--drop', drop(i) + 'px'); row.appendChild(b); });
-  box.append(lines, row); if (rest.length > n) box.appendChild(el('p', 'pic-label')).textContent = `and ${rest.length - n} more below`;
+  box.appendChild(node(lead, [50, 47], true)); kids.forEach((k, i) => box.appendChild(node(k, spots[i])));
+  if (rest.length > n) box.appendChild(el('p', 'nobody')).textContent = `and ${rest.length - n} more`;
   return box;
 }

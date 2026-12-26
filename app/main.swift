@@ -50,7 +50,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         web.isHidden = true
 
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 760),
-                          styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.title = "KARG"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -228,7 +228,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             awake.on = body["on"] as? Bool ?? false
         } else if action == "mapPlace" {
             func n(_ k: String) -> CGFloat { CGFloat((body[k] as? NSNumber)?.doubleValue ?? 0) }
-            map.place(NSRect(x: n("x"), y: n("y"), width: n("w"), height: n("h")), hide: body["hide"] as? Bool ?? false)
+            map.place(tile: body["tile"] as? Bool ?? false, NSRect(x: n("x"), y: n("y"), width: n("w"), height: n("h")), hide: body["hide"] as? Bool ?? false)
         } else if action == "mapRetry" {
             map.retry()
         } else if action == "mapClose" {
@@ -332,6 +332,13 @@ final class Awake: NSObject {
 // every AI tool. It gets a web view of its own above KARG's page (its page refuses to be framed), which exists only while the tab shows
 // it. KARG starts KARG Trace when it is not running, and on quit stops it only then. The person signs in on its page themselves: KARG
 // never sees the password, and the sign-in cookie stays in this app's own web storage, so it is still there after a restart. ----
+/// On Home the map is a picture in a square: a click goes to the square under it, which opens the Trace tab.
+final class MapView: WKWebView {
+    var tile = false
+    override func hitTest(_ p: NSPoint) -> NSView? { tile ? nil : super.hitTest(p) }
+    override var acceptsFirstResponder: Bool { !tile && super.acceptsFirstResponder }
+}
+
 final class HistoryMap: NSObject, WKNavigationDelegate, WKUIDelegate {
     static let home = "http://localhost:4747"           // never 127.0.0.1: the sign-in cookie belongs to the name "localhost"
     static let inside = Bundle.main.resourceURL!.appendingPathComponent("trace")       // KARG Trace with a Node of its own, so nothing else has to be installed
@@ -341,28 +348,48 @@ final class HistoryMap: NSObject, WKNavigationDelegate, WKUIDelegate {
     enum Answer { case trace, other, none }             // what is on the port: KARG Trace, some other program, nothing
 
     let under: WKWebView, window: NSWindow, tell: (String, String) -> Void
-    private var view: WKWebView?, server: Process?, rect = NSRect.zero, hide = false, ready = false
+    private var view: MapView?, server: Process?, rect = NSRect.zero, hide = false, ready = false, tile = false
+    private var old = false                             // shown in the square, but this KARG Trace cannot be small
     private var turn = 0                                // goes up when the view closes or tries again, so late answers are dropped
 
     init(over: WKWebView, in w: NSWindow, tell: @escaping (String, String) -> Void) { under = over; window = w; self.tell = tell }
 
-    func place(_ r: NSRect, hide h: Bool) {
-        rect = r; hide = h
-        if view == nil { open() } else { layout() }
+    func place(tile t: Bool, _ r: NSRect, hide h: Bool) {
+        let other = t != tile; rect = r; hide = h; tile = t
+        guard let v = view else { open(); return }
+        v.tile = t; v.layer?.cornerRadius = t ? 14 : 18
+        if t, let f = window.firstResponder as? NSView, f.isDescendant(of: v) { window.makeFirstResponder(under) }
+        layout()
+        if other { look() }
+    }
+
+    /// The page changes between the whole tab and the small square on Home. Its script may start a moment after the page counts as loaded, so
+    /// this waits for it. An older KARG Trace has no small one: Home then says so.
+    private func look() {
+        guard ready, let v = view else { return }
+        let t = turn, small = tile
+        if !small { old = false; layout(); tell("ready", "") }          // the whole tab works with any KARG Trace
+        v.callAsyncJavaScript("const end = Date.now() + 4000; while (!window.kargMode && Date.now() < end) await new Promise((r) => setTimeout(r, 40)); return window.kargMode ? (kargMode(small), 1) : 0",
+                              arguments: ["small": small], in: nil, in: .page) { [weak self] a in
+            guard small, let self = self, t == self.turn, self.tile else { return }
+            self.old = (try? a.get()) as? Int != 1; self.layout(); self.tell(self.old ? "old" : "ready", "")
+        }
     }
 
     private func layout() {
         guard let v = view, let root = under.superview else { return }
         var r = rect; if !under.isFlipped { r.origin.y = under.bounds.height - r.maxY }
-        v.frame = root.convert(r, from: under); v.isHidden = hide || !ready
+        v.frame = root.convert(r, from: under); v.isHidden = hide || !ready || old
     }
 
     private func open() {
         let c = WKWebViewConfiguration(); c.websiteDataStore = .default()       // kept on disk: the sign-in lasts
-        let v = WKWebView(frame: .zero, configuration: c)
-        v.navigationDelegate = self; v.uiDelegate = self; v.underPageBackgroundColor = .black
+        let v = MapView(frame: .zero, configuration: c); v.tile = tile
+        v.navigationDelegate = self; v.uiDelegate = self
+        v.setValue(false, forKey: "drawsBackground"); v.underPageBackgroundColor = .clear       // KARG's dark glass shows behind the map
+        v.wantsLayer = true; v.layer?.cornerRadius = tile ? 14 : 18; v.layer?.masksToBounds = true
         v.autoresizingMask = [.width, .height]          // follows the window's edge until the page sends the new place
-        view = v; ready = false
+        view = v; ready = false; old = false
         under.superview?.addSubview(v, positioned: .above, relativeTo: under); layout()
         start()
     }
@@ -394,7 +421,7 @@ final class HistoryMap: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
-    private func load() { view?.load(URLRequest(url: URL(string: HistoryMap.home + "/")!)) }
+    private func load() { view?.load(URLRequest(url: URL(string: HistoryMap.home + "/?in=karg" + (tile ? "&tile=1" : ""))!)) }
 
     private func ask(_ done: @escaping (Answer) -> Void) {
         var q = URLRequest(url: URL(string: HistoryMap.home + "/api/me")!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
@@ -468,7 +495,7 @@ final class HistoryMap: NSObject, WKNavigationDelegate, WKUIDelegate {
         if a.navigationType == .linkActivated, ["http", "https"].contains(u.scheme ?? "") { NSWorkspace.shared.open(u) }     // other links: the person's own browser
         decisionHandler(.cancel)
     }
-    func webView(_ w: WKWebView, didFinish nav: WKNavigation!) { ready = true; layout(); tell("ready", "") }
+    func webView(_ w: WKWebView, didFinish nav: WKNavigation!) { ready = true; look() }
     func webView(_ w: WKWebView, didFailProvisionalNavigation nav: WKNavigation!, withError e: Error) {
         if (e as NSError).code != NSURLErrorCancelled { fail("The map did not open: \(e.localizedDescription)") }
     }

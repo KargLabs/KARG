@@ -5,42 +5,38 @@ const goalWhen = (t) => new Date(t * 1000).toLocaleString(undefined, { ...(Date.
 const goalSpan = (s) => { const m = Math.floor(s / 60), h = Math.floor(m / 60); return h ? `${h} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`; };
 const goalDo = async (what, o, more) => { const r = await arenaDo('goal/' + what, { id: o.id, ...more }); return r; };
 
-// called by arenaObjective: what an objective shows about its goal
-function goalPart(o) {
-  const g = o.goal, box = el('div', 'goalbox');
-  if (!g) {
-    const b = el('button', 'btn primary', 'Keep working on this'); b.type = 'button'; b.dataset.k = 'goal:' + o.id; b.onclick = () => goalOpen(o, box, b);
-    box.append(b, Object.assign(el('span', 'hint'), { textContent: o.ais.length > 1 ? `Your agents work as a team until your goal is done. ${o.ais[0].name} leads.` : 'KARG goes on by itself until your goal is done.' })); box.classList.add('idle'); return box;
-  }
-  g.asks.forEach((a) => box.appendChild(goalAsk({ ...a, goal: o.id }, g.ask)));
-  const live = g.state === 'working', wait = live && g.wait > Date.now() / 1000, stuck = live && !g.live && !g.held && !wait && g.asks.length, spin = live && g.live, all = g.checks.length && g.checks.every((c) => c.state === 'passed');
-  const s = el('section', `goal s-${spin ? 'working' : g.state === 'done' ? 'done' : g.state === 'limit' || stuck ? 'waiting' : 'idle'}`, '<header><span class="helm"><i></i></span><div><h3></h3><p></p></div><div class="acts"></div></header><p class="note" hidden></p><p class="text"></p><ul></ul><div class="meters"></div>');
-  s.setAttribute('aria-label', 'Progress'); const [head, sub] = [s.querySelector('h3'), s.querySelector('header p')], acts = s.querySelector('.acts'), L = g.live || {};
+// how a goal is going: the words for it, and whether it works, waits or rests
+function goalNow(o) {
+  const g = o.goal, live = g.state === 'working', wait = live && g.wait > Date.now() / 1000, stuck = live && !g.live && !g.held && !wait && !!g.asks.length, all = g.checks.length && g.checks.every((c) => c.state === 'passed'), L = g.live || {};
   const doing = { plan: 'plans the work', do: g.improving ? 'improves it' : 'works on the next part', check: 'tests the checks', join: 'puts the parts together', final: 'writes the final result' }[L.kind] || 'works';
-  head.textContent = live ? wait ? 'Waiting for a cloud AI' : stuck ? 'Waiting for you' : g.held ? 'Paused while you use KARG' : 'Working' : g.state === 'done' ? 'Done. All checks passed' : g.state === 'limit' ? (g.why === 'steps' ? 'Stopped at your cloud AI limit' : 'Stopped at your time limit') : 'Stopped';
-  sub.textContent = !live ? { done: `${g.tester ? `Your agent ${g.tester}` : 'KARG'} tested each one. Try it yourself too.`, limit: 'Everything so far is saved. It can go on from here.', stopped: g.why || 'Everything so far is saved. Continue picks up from here.' }[g.state]
+  const title = live ? wait ? 'Waiting for a cloud AI' : stuck ? 'Waiting for you' : g.held ? 'Paused while you use KARG' : 'Working' : g.state === 'done' ? 'Done. All checks passed' : g.state === 'limit' ? (g.why === 'steps' ? 'Stopped at your cloud AI limit' : 'Stopped at your time limit') : 'Stopped';
+  const text = (!live ? { done: `${g.tester ? `Your agent ${g.tester}` : 'KARG'} tested each one. Try it yourself too.`, limit: 'Everything so far is saved. It can go on from here.', stopped: g.why || 'Everything so far is saved. Continue picks up from here.' }[g.state]
     : wait ? `It goes on at ${goalWhen(g.wait)}. Everything so far is saved.` : stuck ? 'The other parts are done or need your answer first.' : g.held ? 'It goes on 3 minutes after you are done, or when you press Go on now.'
-      : L.kind ? `${L.who} ${doing}, with ${L.ai}.${L.kind === 'do' && g.next ? ` This part: ${g.next}` : ''}` : 'It starts when KARG has finished what it is doing.';
-  if (g.improving && live && all) sub.textContent += ' All checks passed. It keeps improving until you stop it or it reaches a limit.';
-  const btn = (text, go, main) => { const b = el('button', 'btn' + (main ? ' primary' : '')); b.type = 'button'; b.textContent = text; b.dataset.k = `goal-${text}:${o.id}`; b.onclick = async () => { b.disabled = true; await go(b); b.disabled = false; }; acts.appendChild(b); };
-  if (live) { if (g.held || stuck) btn('Go on now', () => goalDo('go', o), true); btn('Stop', () => goalDo('stop', o)); }
-  else {
-    if (g.state === 'done') { btn('See the result', () => page.querySelectorAll('[data-k]').forEach((b) => { if (b.dataset.k === 'output:' + o.id) b.click(); }), true); btn('Keep improving', () => goalDo('improve', o)); }
-    else if (g.state === 'limit' && g.why !== 'steps') btn('Give it 4 more hours', () => goalDo('extend', o), true);
-    else if (g.state === 'stopped') btn('Continue', () => goalDo('go', o), true);
-    btn('Change', (b) => goalOpen(o, box, b));
-  }
-  const n = s.querySelector('.note'); n.textContent = g.note || ''; n.hidden = !g.note || !live; s.querySelector('.text').textContent = g.goal;
-  const list = s.querySelector('ul'); list.hidden = !g.checks.length;
-  const first = g.checks.findIndex((c) => c.state !== 'passed');
+      : L.kind ? `${L.who} ${doing}, with ${L.ai}.${L.kind === 'do' && g.next ? ` This part: ${g.next}` : ''}` : 'It starts when KARG has finished what it is doing.') + (g.improving && live && all ? ' All checks passed. It keeps improving until you stop it or it reaches a limit.' : '');
+  return { live, stuck, spin: live && !!g.live, title, text, tone: live && g.live ? 'working' : g.state === 'done' ? 'done' : g.state === 'limit' || stuck ? 'waiting' : 'idle' };
+}
+// the buttons of a goal, next to the name of its objective; box is where its form opens
+function goalActs(o, acts, box) {
+  const g = o.goal, btn = (text, go, main, k) => { const b = el('button', 'btn' + (main ? ' primary' : '')); b.type = 'button'; b.textContent = text; b.dataset.k = k || `goal-${text}:${o.id}`; b.onclick = async () => { b.disabled = true; await go(b); b.disabled = false; }; acts.appendChild(b); };
+  if (!g) { btn('Work until it’s done', (b) => goalOpen(o, box, b), true, 'goal:' + o.id); return; }
+  const n = goalNow(o); if (n.live) { if (g.held || n.stuck) btn('Go on now', () => goalDo('go', o), true); btn('Stop', () => goalDo('stop', o)); return; }
+  if (g.state === 'done') btn('Keep improving', () => goalDo('improve', o)); else if (g.state === 'limit' && g.why !== 'steps') btn('Give it 4 more hours', () => goalDo('extend', o), true); else if (g.state === 'stopped') btn('Continue', () => goalDo('go', o), true);
+  btn('Change', (b) => goalOpen(o, box, b));
+}
+// its checks and limits, on the right
+function goalSide(o, det) {
+  const g = o.goal; if (!g) return;
+  const n = goalNow(o), s = det.appendChild(el('section', `goal s-${n.tone}`, '<h2></h2><p class="d"></p><p class="note" hidden></p><h3>It’s done when</h3><ul></ul><h3>Limits</h3><div class="meters"></div>')); s.setAttribute('aria-label', 'Progress');
+  s.children[0].textContent = n.title; s.children[1].textContent = n.text; const note = s.children[2]; note.textContent = g.note || ''; note.hidden = !g.note || !n.live;
+  const list = s.querySelector('ul'); list.hidden = s.children[3].hidden = !g.checks.length; const first = g.checks.findIndex((c) => c.state !== 'passed');
   g.checks.forEach((c, i) => {
-    const pass = c.state === 'passed', now = !pass && spin && i === first, li = el('li', pass ? 'pass' : now ? 'now' : '', `<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/>${pass ? '<path d="M5 8.2l2.1 2.1L11.2 6"/>' : ''}</svg><span></span><span class="st"></span>`);
-    li.children[1].textContent = c.text; li.title = c.note || ''; li.children[2].textContent = pass ? 'Passed' : now ? 'Working on it' : 'Not yet'; list.appendChild(li);
+    const pass = c.state === 'passed', now = !pass && n.spin && i === first, li = el('li', pass ? 'pass' : now ? 'now' : '', `<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/>${pass ? '<path d="M5 8.2l2.1 2.1L11.2 6"/>' : ''}</svg><span></span><span class="st"></span>`);
+    li.children[1].textContent = c.text; li.title = c.note || ''; li.children[2].textContent = pass ? 'Passed' : now ? 'Now' : 'Not yet'; list.appendChild(li);
   });
-  const meter = (t, v, part, note) => { const m = el('div', 'meter', '<div><span></span><b></b></div><div class="goal-bar"><i></i></div><p></p>'); m.querySelector('span').textContent = t; m.querySelector('b').textContent = v; m.querySelector('i').style.width = Math.min(100, part * 100) + '%'; m.querySelector('p').textContent = note; s.querySelector('.meters').appendChild(m); };
+  const meter = (t, v, part, text) => { const m = el('div', 'meter', '<div><span></span><b></b></div><div class="goal-bar"><i></i></div>'); m.title = text; m.querySelector('span').textContent = t; m.querySelector('b').textContent = v; m.querySelector('i').style.width = Math.min(100, part * 100) + '%'; s.querySelector('.meters').appendChild(m); };
   meter('Time', `${goalSpan(g.spent)} of ${goalSpan(g.hours * 3600)}`, g.spent / (g.hours * 3600), 'Only counts while it works.');
   if (g.steps) meter('Cloud AI steps', `${Math.min(g.used, g.steps)} of ${g.steps}`, g.used / g.steps, g.backup ? g.capped ? `${g.backup} on this Mac does the work now.` : `Then ${g.backup} on this Mac goes on.` : 'Then KARG stops, because it has no model of its own on this Mac.');
-  box.appendChild(s); return box;
+  if (g.more) s.appendChild(el('p', 'd')).textContent = 'Keeps improving after it’s done.';
 }
 
 // a step that waits for the person: on the objective and in the output chat (kern.js)
@@ -75,6 +71,7 @@ function goalOpen(o, box, by) {
     <div class="inline"><label>Time limit<select name="hours"><option value="2">2 hours</option><option value="8">8 hours</option><option value="24">1 day</option><option value="72">3 days</option></select></label>
       <label>Cloud AI limit<select name="steps"><option value="0">None, stay on this Mac</option><option value="20">20 steps</option><option value="40">40 steps</option><option value="100">100 steps</option></select></label>
       <label>Commands<select name="ask"><option value="risky">Ask about risky ones</option><option value="every">Ask about every one</option></select></label></div>
+    ${perm.level === 'full' ? `<p class="hint">${PERM_ALL}</p>` : ''}
     <p class="hint to" role="status"></p>
     <label class="more"><span class="sw"><input name="more" type="checkbox"><i></i></span><span><b>Keep improving after it's done</b><span class="hint">Goes on until you stop it or it reaches a limit.</span></span></label>
     <p class="err" role="alert" hidden></p>
@@ -88,7 +85,7 @@ function goalOpen(o, box, by) {
     to.textContent = !info.to.length ? `${andList(info.who)} ${info.who.length > 1 ? 'work' : 'works'} on it, on this Mac.` : !n ? own ? `The goal and your files stay on this Mac. ${own} does the work.` : 'KARG has no model of its own on this Mac, so it needs some cloud AI steps.'
       : `The goal and the files KARG opens for it can go to ${andList(info.to)}. After ${n} steps, or when your plan runs out, ${own ? own + ' goes on' : 'KARG stops, because it has no model of its own on this Mac'}.`;
   };
-  const end = () => { goalForm = null; arenaNaming = null; const b = page.querySelector('.arena'); if (b) { arenaDraw(b); const k = [...b.querySelectorAll('[data-k]')].find((x) => x.dataset.k === by.dataset.k); if (k) k.focus(); } };
+  const end = () => { goalForm = null; arenaHideForm(); const b = page.querySelector('.arena'); if (b) { const k = [...b.querySelectorAll('[data-k]')].find((x) => x.dataset.k === by.dataset.k); if (k) k.focus(); } };
   E.steps.onchange = tell; tell(); f.querySelector('.when .btn').onclick = () => line('', true); f.querySelector('[data-end]').onclick = end;
   f.onkeydown = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(); } };
   f.onsubmit = async (e) => {
@@ -96,6 +93,6 @@ function goalOpen(o, box, by) {
     const r = await post('/api/arena/goal/start', { id: o.id, goal: E.goal.value, checks: [...checks.querySelectorAll('input')].map((i) => i.value).filter((v) => v.trim()), hours: +E.hours.value, steps: +E.steps.value, ask: E.ask.value, more: E.more.checked });
     go.disabled = false; if (r.error) { err.textContent = r.error; err.hidden = false; return; } goalForm = null; toast('KARG is working on it. You can leave.'); arenaFresh();
   };
-  goalForm = arenaNaming = f; box.classList.remove('idle'); box.replaceChildren(f); E.goal.focus();
+  goalForm = arenaNaming = f; f.classList.add('plainform'); box.replaceChildren(f); E.goal.focus();
   post('/api/arena/goal/info', { id: o.id }).then((r) => { if (r.error) { err.textContent = r.error; err.hidden = false; to.textContent = ''; return; } info = r.info; tell(); });
 }

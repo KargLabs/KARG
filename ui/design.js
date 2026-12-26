@@ -27,7 +27,7 @@ function designCard(toolEl, ev) {
 }
 
 function openBrand() {
-  openDrawer(true);
+  showPage('tools');
   setTimeout(() => { $('brand').scrollIntoView({ block: 'center' }); const i = $('brand').querySelector('input'); if (i) i.focus({ preventScroll: true }); }, 250);
 }
 
@@ -59,4 +59,4 @@ async function drawBrand() {
     const r = await post('/api/brand', body); if (r && r.error) return toast(r.error); toast('Saved. New designs will use it.'); drawBrand();
   };
 }
-new MutationObserver(() => { if (!$('drawer').hidden) drawBrand(); }).observe($('drawer'), { attributes: true, attributeFilter: ['hidden'] });
+new MutationObserver(() => { if (!$('tools').hidden) drawBrand(); }).observe($('tools'), { attributes: true, attributeFilter: ['hidden'] });

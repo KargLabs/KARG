@@ -2,6 +2,7 @@
 
 One Mac app for all your AI. KARG works with your own Claude, Antigravity, Copilot, Cursor, OpenCode and Grok accounts, and has a free AI model that runs on your Mac.
 
+- **Home:** every part of KARG as a see-through square over a background you pick, or your own picture, in light or dark.
 - **Your ranking:** put your AIs in order. When one reaches its limit, the next goes on with the same request.
 - **Build an agent:** give a model a name and a short role, and have several work on a chat in turn.
 - **Objectives and the Arena:** group chats and tasks under a larger goal, and see which agent is working on what.
@@ -9,9 +10,12 @@ One Mac app for all your AI. KARG works with your own Claude, Antigravity, Copil
 - **Shared history:** your AI apps can look up past chats made in the others. Each app stays off until you connect it.
 - **KARG 35B:** a free model that runs on your Mac in about 1.7 GB of memory. It is a 17.5 GB download.
 - **Phone control (paid):** see your agents, write to them, allow a command and stop them from your phone. It goes through KARG's own relay, which is not in this repository.
-- **Also:** files with Undo, commands that ask first, web search, a built-in browser, websites and graphics, and your own Ollama or LM Studio models.
+- **Three permission levels:** Ask me first, Hands-free and Full access, with one button by the message box.
+- **Also:** files with Undo, web search, a built-in browser, websites and graphics, and your own Ollama or LM Studio models.
 
 ## Install it
+The installer is version 0.6.0. This source is version 0.6.2, with a new look and fixes that are not in the installer yet. To get those now, build KARG yourself (below).
+
 Download [KARG-0.6.0.dmg](https://github.com/KargLabs/KARG/releases/latest/download/KARG-0.6.0.dmg), open it, and drag KARG to Applications. You need a Mac with an Apple chip and macOS 14 or newer.
 
 ## Build it

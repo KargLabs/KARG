@@ -282,7 +282,7 @@ function clearReading() { if (reading) { reading.remove(); reading = null; } }
 let setup = null;
 const gb = (b) => (b / 1e9).toFixed(1);
 const HELMET = '<span class="kmark big" aria-hidden="true"></span>';
-function lockComposer(on) { $('composer').classList.toggle('locked', on); input.disabled = on; }
+function lockComposer(on) { if (on && pageNow) showPage(null); $('composer').classList.toggle('locked', on); input.disabled = on; }
 function clearSetup() { if (setup) { setup.remove(); setup = null; } $('empty') && $('empty').remove(); }
 
 // KARG also works without a model of its own: with the person's own AI accounts, or only for shared history
@@ -456,8 +456,9 @@ function drawWhere() { document.querySelectorAll('.where').forEach((w) => { w.qu
 // ---------- events ----------
 function handle(ev) {
   switch (ev.type) {
-    case 'hello': { switching = false;
-      const s = ev.state; onboarded = s.onboarded !== false; phase = s.phase; if (typeof libHello === 'function') libHello(ev.chat); setFolder(s.workspace); if (s.model_label) setModel(s.model_label); setSpeed(s.preset_label); window.cloudFirst = s.cloud; if (typeof cloudState === 'function') cloudState(s.cloud); refreshTools(); if (typeof paneHello === 'function') paneHello();
+    case 'hello': { switching = false; const first = !greeted; greeted = true;
+      const s = ev.state; onboarded = s.onboarded !== false; phase = s.phase; if (typeof libHello === 'function') libHello(ev.chat); setFolder(s.workspace); if (s.model_label) setModel(s.model_label); setSpeed(s.preset_label); permSet(s.permission); permStrict(s.strict); window.cloudFirst = s.cloud; if (typeof cloudState === 'function') cloudState(s.cloud); refreshTools(); if (typeof paneHello === 'function') paneHello();
+      if (first) showPage(phase === 'ready' || phase === 'loading' ? ev.chat && ev.chat.id ? null : 'home' : null);      // a model switch loads this page anew in the middle of a chat: stay there
       if (!setup) clearLog();                          // a reconnect redraws from the server's history
       if (s.mock) speed = 'preview mode (no model)';
       ram = s.ram_gb ? `${s.ram_gb.toFixed(2)} GB` : ''; drawStats();
@@ -481,7 +482,7 @@ function handle(ev) {
     case 'ready': if (!onboarded) showOnboard(); hideSetup(); phase = 'ready'; cloudState(ev.cloud); if (ev.model_label) setModel(ev.model_label); ram = ev.ram_gb ? `${ev.ram_gb.toFixed(2)} GB` : ''; speed = ''; drawStats(); setBusy(false); syncSend(); input.focus();
       { const q = queued; queued = []; q.forEach((m) => { m.el.remove(); send({ text: m.text }); }); }
       break;
-    case 'fatal': phase = 'error'; setStatus('Could not start', 'err'); note(ev.text, true); break;
+    case 'fatal': phase = 'error'; showPage(null); setStatus('Could not start', 'err'); note(ev.text, true); break;
     case 'active': cloudState(ev.cloud); if (ev.model_label) setModel(ev.model_label); break;
     case 'agent_setup': if (typeof setupEv === 'function') setupEv(ev); break;
     case 'switch': typeof switchNote === 'function' ? switchNote(ev.text) : note(ev.text); break;
@@ -495,6 +496,7 @@ function handle(ev) {
       if (stopping) break;
       if (ev.state === 'reading') { showReading(ev.label, ev.progress); setStatus(ev.label.startsWith('Getting ready') ? 'Getting ready' : 'Reading', 'busy'); }
       else if (ev.state === 'writing') { setStatus('Writing', 'busy'); }
+      else if (ev.state === 'still') { setStatus(ev.label, 'busy'); if (prepEl) prepEl.querySelector('.state').textContent = ev.label; }     // a long file that arrives all at once
       else if (ev.state === 'checking') { setStatus('Checking this answer', 'busy'); }
       else if (ev.state === 'thinking') { setStatus('Thinking', 'busy'); }
       else if (ev.state === 'tool_prep') { setStatus('Preparing a step', 'busy'); prep(); }
@@ -516,9 +518,11 @@ function handle(ev) {
     case 'goal_end': goalEnd(ev); break;
     case 'goal': goalLive(ev.on); if (ev.on) { setBusy(true); setStatus('Working', 'busy'); } break;
     case 'phone': case 'phone_answer': phoneEv(ev); break;
+    case 'level_answer': phoneEv({ ...ev, allow: true }); break;            // the level chosen meanwhile covers this step
+    case 'permission': permSet(ev); break;
     case 'notice': note(ev.text); break;
     case 'error': note('Something went wrong: ' + ev.text, true); break;
-    case 'speed': if (ev.tokens > 4) { speed = `${ev.tok_s.toFixed(1)} tok/s`; drawStats(); } break;
+    case 'speed': if (ev.tok_s == null) { speed = ''; drawStats(); } else if (ev.tokens > 4) { speed = `${ev.tok_s.toFixed(1)} tok/s`; drawStats(); } break;
     case 'context': $('ctxbar').style.width = Math.min(100, (100 * ev.used) / ev.max) + '%'; break;
     case 'done': flushText(); if (ev.by && cur && curText.trim()) cur.appendChild(el('div', 'by')).textContent = ev.by; closeMsg(); break;
     case 'idle': goalLive(false); flushText(); if (cur && curText.length > 450) deeperButton(); ram = ev.ram_gb ? `${ev.ram_gb.toFixed(2)} GB` : ''; drawStats(); setBusy(false); break;
@@ -539,7 +543,7 @@ function clearLog() {
 }
 const emptyTpl = $('empty').cloneNode(true);
 
-let switching = false;
+let switching = false, greeted = false;
 function connect() {
   const es = new EventSource(`/api/events?token=${encodeURIComponent(TOKEN)}`);
   es.onmessage = (m) => handle(JSON.parse(m.data));
@@ -590,6 +594,7 @@ function send(body) {
 }
 function submit() {
   if (dictating) stopDictation();
+  if (pageNow === 'home') { homeSend(); return; }
   clearTimeout(pfTimer); pfLast = ''; warmed = false;
   dictIgnore = true;                                   // a last recognised phrase can arrive after sending: never put it back in the box
   const t = input.value.trim(); if (!t && !pics.length) return;
@@ -620,7 +625,7 @@ function openFolders() {
   fmenu.querySelector('button').focus();
 }
 function closeFolders() { fmenu.hidden = true; $('folder').setAttribute('aria-expanded', 'false'); }
-$('folder').onclick = (e) => { e.stopPropagation(); closeMenu(); closeSpeed(); fmenu.hidden ? openFolders() : closeFolders(); };
+$('folder').onclick = (e) => { e.stopPropagation(); closeMenu(); closeSpeed(); closePerm(); fmenu.hidden ? openFolders() : closeFolders(); };
 document.addEventListener('click', (e) => { if (!fmenu.hidden && !fmenu.contains(e.target)) closeFolders(); });
 fmenu.onkeydown = (e) => {
   if (e.key === 'Escape') { e.stopPropagation(); closeFolders(); $('folder').focus(); return; }
@@ -628,9 +633,9 @@ fmenu.onkeydown = (e) => {
 };
 window.kernSetWorkspace = (p) => newChat(p);             // the folder chosen in the Mac's own window
 document.addEventListener('keydown', (e) => {
-  if (pending && e.key === 'Escape') { e.preventDefault(); answer(pending, 'deny'); }
-  else if (pending && !strictPending && e.key === 'Enter' && document.activeElement !== input) { e.preventDefault(); answer(pending, 'allow'); }
-  else if (e.key === 'Escape' && busy) $('stop').onclick();
+  if (pending && !pageNow && e.key === 'Escape') { e.preventDefault(); answer(pending, 'deny'); }
+  else if (pending && !pageNow && !strictPending && e.key === 'Enter' && document.activeElement !== input) { e.preventDefault(); answer(pending, 'allow'); }
+  else if (e.key === 'Escape' && busy && !pageNow) $('stop').onclick();
   else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); $('new').click(); }
 });
 document.addEventListener('click', async (e) => {
@@ -675,7 +680,7 @@ async function openMenu() {
   if (d.license && d.license.on) {
     menu.appendChild(el('div', 'grp')).textContent = 'Your plan';
     const isFree = d.license.plan === 'free';
-    if (!planMenu(d.license)) {
+    if (!planMenu(d.license, menu, closeMenu)) {
     menu.appendChild(el('div', 'empty-note')).textContent = isFree ? 'KARG 35B, free' : `Licensed${d.license.owner ? ' to ' + d.license.owner : ''} (key ${d.license.key_hint || ''})`;
     const de = el('button', '', `<span class="tick"></span><span>${isFree ? 'Unlock every model…' : 'Deactivate this Mac'}</span>`); de.type = 'button';
     de.onclick = isFree ? () => { closeMenu(); if (!busy) { fromChat = fromChat || phase === 'ready'; phase = 'needs_model'; showUnlock(); } } : () => { closeMenu(); if (!busy && confirm('Deactivate KARG on this Mac? You can activate it again with your key.')) api('/api/license/deactivate'); };
@@ -685,7 +690,7 @@ async function openMenu() {
   const first = menu.querySelector('button'); if (first) first.focus();
 }
 function closeMenu() { menu.hidden = true; $('model').setAttribute('aria-expanded', 'false'); }
-$('model').onclick = (e) => { e.stopPropagation(); closeFolders(); if (typeof closeSpeed === 'function') closeSpeed(); menu.hidden ? openMenu() : closeMenu(); };
+$('model').onclick = (e) => { e.stopPropagation(); closeFolders(); if (typeof closeSpeed === 'function') closeSpeed(); closePerm(); menu.hidden ? openMenu() : closeMenu(); };
 document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) closeMenu(); });
 
 // ---------- speed picker: lists whatever presets the backend has (Flash, Standard, Complex, and any added later) ----------
@@ -715,25 +720,18 @@ async function openSpeed() {
   const first = smenu.querySelector('button'); if (first) first.focus();
 }
 function closeSpeed() { smenu.hidden = true; $('speed').setAttribute('aria-expanded', 'false'); }
-$('speed').onclick = (e) => { e.stopPropagation(); closeFolders(); closeMenu(); smenu.hidden ? openSpeed() : closeSpeed(); };
+$('speed').onclick = (e) => { e.stopPropagation(); closeFolders(); closeMenu(); closePerm(); smenu.hidden ? openSpeed() : closeSpeed(); };
 document.addEventListener('click', (e) => { if (!smenu.hidden && !smenu.contains(e.target)) closeSpeed(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeSpeed(); } });
 
-// ---------- tools drawer ----------
-const drawer = $('drawer');
+// ---------- the Tools page (showPage in library.js shows it) ----------
 let toolData = null;
-function openDrawer(on) {
-  drawer.hidden = !on; $('tools-btn').setAttribute('aria-expanded', String(on));
-  if (on) { refreshTools(); setTimeout(() => $('add-input').focus(), 50); }
-}
-$('tools-btn').onclick = () => openDrawer(drawer.hidden);
-$('drawer-close').onclick = () => openDrawer(false);
 async function refreshTools() {
   const d = await getj('/api/tools'); if (!d) return; toolData = d;
-  const on = d.tools.filter((t) => t.on).length; $('tools-count').textContent = on ? String(on) : '';
-  if (!drawer.hidden) drawTools();
+  if (!$('tools').hidden) drawTools();
+  homeSmall();
   if (typeof paneTools === 'function') paneTools(d);
-  toolsOff(d);
+  toolsOff(d); permStrict(d.strict);
 }
 // ---- Abliterated reads the web from the start; clicking and typing on pages is switched on right above the message box ----
 let toolsOffNo = false;
@@ -826,15 +824,6 @@ function drawTools() {
     }
     card.appendChild(list); box.appendChild(card);
   });
-  // skills
-  const sk = $('skills'); sk.innerHTML = '';
-  if (!d.skills.length) sk.appendChild(el('p', 'none')).textContent = 'No skills yet.';
-  d.skills.forEach((x) => {
-    const r = el('div', 'skill', '<div class="grow"><div class="t"></div><div class="d"></div></div><button class="more" type="button">Remove</button>');
-    r.querySelector('.t').textContent = x.name; r.querySelector('.d').textContent = x.description;
-    r.querySelector('button').onclick = () => { if (confirm(`Remove the skill ${x.name}?`)) api('/api/skills/remove', { name: x.name }).then(refreshTools); };
-    sk.appendChild(r);
-  });
 }
 function editEnv(s, card) {
   if (card.querySelector('.envf')) return;
@@ -863,7 +852,6 @@ $('add-form').onsubmit = (e) => {
   e.preventDefault(); const v = $('add-input').value.trim(); if (!v) return;
   $('add-go').disabled = true; install('auto', v, {}); $('add-input').value = '';
 };
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !drawer.hidden && !pending) openDrawer(false); });
 
 wireChips(); addEventListener('DOMContentLoaded', connect); input.focus();
 
@@ -928,8 +916,8 @@ window.kernDictation = (text, final, err) => {
 // ---------- first run: Personalize or Learn as I go ----------
 let onboarded = true;
 function showOnboard() {
-  const page = $('page'); if (!page.hidden && page.querySelector('.onboard')) return;
-  page.hidden = false; page.innerHTML = `
+  if (!page.hidden && page.querySelector('.onboard')) return;
+  showPage('onboard'); page.innerHTML = `
   <div class="col onboard">${HELMET}
     <h1>Make KARG yours</h1>
     <p class="lede">KARG gets faster and sharper at the things you ask most. Pick how it learns what those are.</p>
@@ -953,7 +941,7 @@ function showOnboard() {
     const r = await fetch('/api/onboard', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-KARG-Token': TOKEN }, body: JSON.stringify(body) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { $('ob-msg').textContent = d.error || 'That file could not be read.'; return; }
-    onboarded = true; page.hidden = true; page.innerHTML = '';
+    onboarded = true; showPage('home');
     if (d.imported) note(`KARG read ${d.imported} of your messages and will tune itself to them. They stay on this Mac.`);
     input.focus(); if (typeof cloudSetup === 'function') cloudSetup(null, true);
   };

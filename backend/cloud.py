@@ -580,8 +580,12 @@ class CloudAgent(Base):
             note = 'KARG could not keep a copy of this file, so this change has no Undo.'
         again = name == 'run' and str(args.get('command')).strip() in self.already
         if again: note = 'This command already ran, or started, before the hand-off. Allow it only if it is safe to run twice.'
+        go = self.reg.goes(name, args)                   # the level the person chose (permissions.py)
+        if go and s['undo'] is None and name in ('write_file', 'edit_file', 'delete_file') and path:       # nobody looked at it first, so Undo has to work
+            try: s['undo'] = undo.begin_file(os.path.realpath(os.path.join(self.workspace, os.path.expanduser(path))), name)
+            except Exception: self.emit({'type': 'notice', 'text': 'KARG could not keep a copy of this file, so this change has no Undo.'})
         with self.asking:
-            ok = not self.stop.is_set() and (longjob.allows(self.reg.job, name, args, note) or self._ask(s, note))
+            ok = not self.stop.is_set() and (go or longjob.allows(self.reg.job, name, args, note) or self._ask(s, note))
         if ok and name in ('run', 'write_file', 'edit_file', 'delete_file') and s['undo'] is None:
             s['undo'] = undo.begin_folder(self.workspace, 'run') if name == 'run' else None
         s['no'] = not ok
@@ -596,6 +600,7 @@ class CloudAgent(Base):
         late = longjob.hold(self.reg.job); t0 = time.time()
         while not ev.wait(.2):
             if late and time.time() - t0 > late: self.emit({'type': 'notice', 'text': longjob.skipped()}); break
+            if self.reg.goes(s['name'], s['args']): a[1] = True; self.emit({'type': 'level_answer', 'id': s['id']}); break      # the level was raised meanwhile
             if self.stop.is_set() or s['id'] not in {x['id'] for x in self.open.values()}: break
         self.approvals.pop(s['id'], None)
         return a[1]

@@ -1,4 +1,4 @@
-// KARG's sidebar: New chat, Trace, Chats, Folders, Agent Tasks, Skills, and the chats of each folder.
+// KARG's pages and the list that opens them, the chats of each folder, and Agent Tasks' form.
 // One model stays in memory; the backend saves each chat you leave to the SSD and loads it back when you return.
 let lib = { chats: [], projects: [], tasks: [], folders: [], folder: '' }, curChat = { id: null, title: '', project: null }, pageNow = null, pageArg = null;
 const page = $('page');
@@ -18,14 +18,14 @@ const FOLDER = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 5.5A1.
 function openChat(id) { if (busy && !goalBusy && id !== curChat.id) { toast('Wait for KARG to finish this reply first.'); return; } if (goalBusy && id !== curChat.id) toast('KARG makes room for you, and goes back to its goal when you are done.'); showPage(null); if (id !== curChat.id) api('/api/chat/open', { id }); input.focus(); }
 let newUnder = false;
 async function newChat(folder, objective) {      // objective: the one this chat goes under with its first message
-  if (busy && !goalBusy) { toast('Wait for KARG to finish this reply first.'); return; }
+  if (busy && !goalBusy) { toast('Wait for KARG to finish this reply first.'); return false; }
   const own = (o) => (o && (lib.objectives || []).find((y) => y.id === o.id) || {}).ais || [], force = own(objective).length || newUnder; newUnder = !!own(objective).length;      // an objective with its own choice of AIs: this chat starts with them
   if (curChat.id || folder !== lib.folder || force) {
-    if (phase !== 'ready') { toast('KARG is still starting. Try again in a moment.'); return; }
-    const r = await postj('/api/new', { folder, objective: objective ? objective.id : null }); if (!r.ok) { toast(r.error && r.error.includes(' ') ? r.error : 'KARG could not start a chat there.'); libRefresh(); return; }
+    if (phase !== 'ready') { toast('KARG is still starting. Try again in a moment.'); return false; }
+    const r = await postj('/api/new', { folder, objective: objective ? objective.id : null }); if (!r.ok) { toast(r.error && r.error.includes(' ') ? r.error : 'KARG could not start a chat there.'); libRefresh(); return false; }
   }
   api('/api/arena/next', { objective: objective ? objective.id : null }); if (objective) toast(`This chat will be under “${objective.name}”.`);
-  showPage(null); input.focus();
+  showPage(null); input.focus(); return true;
 }
 function chooseFolder() {                              // the Mac's folder window; it answers through kernSetWorkspace
   if (native) native.postMessage({ action: 'pickFolder' }); else { const p = prompt('Folder for KARG to work in', lib.folder); if (p) newChat(p); }
@@ -35,7 +35,7 @@ async function libRefresh() {
   const d = await getj('/api/library'); if (!d) return;
   lib = d; if (d.chat) curChat = d.chat; if (folderNow) nameFolder();
   drawRecents(); if (pageNow === 'trace') { traceKick(); return; }
-  if (pageNow) showPage(pageNow, pageArg, true);
+  if (pageNow && !['onboard', 'settings', 'tools', 'web'].includes(pageNow)) showPage(pageNow, pageArg, true);     // those four show nothing from the library
 }
 function libHello(chat) { if (chat) curChat = chat; if (typeof crewLoad === 'function') crewLoad(); libRefresh(); }
 function libChat(ev) {
@@ -72,6 +72,11 @@ function renameChat(c, span) {
 function drawRecents() {
   const box = $('recents'); box.innerHTML = '';
   if (!lib.chats.length) { box.appendChild(el('div', 'none')).textContent = 'Your chats show up here.'; return; }
+  const q = $('chat-find').value.trim().toLowerCase();
+  if (q) {
+    const hits = lib.chats.filter((c) => c.title.toLowerCase().includes(q)); hits.slice(0, 200).forEach((c) => box.appendChild(recentRow(c)));
+    if (!hits.length) box.appendChild(el('div', 'none')).textContent = 'No chats match that.'; return;
+  }
   lib.folders.filter((f) => f.chats).slice(0, 12).forEach((f) => {
     const g = el('div', 'fgroup', '<button type="button" class="fname"><span></span></button><button type="button" class="plus">+</button>'), [name, plus] = g.children, list = chatsIn(f.path);
     name.firstChild.textContent = f.name; name.title = f.path; name.onclick = () => showPage('folder', f.path); if (pageNow === 'folder' && pageArg === f.path) name.setAttribute('aria-current', 'true');
@@ -80,6 +85,7 @@ function drawRecents() {
     if (list.length > 5) { const m = el('button', 'rest'); m.type = 'button'; m.textContent = `${list.length - 5} more`; m.onclick = () => showPage('folder', f.path); box.appendChild(m); }
   });
 }
+$('chat-find').oninput = drawRecents;
 function recentRow(c) {
     const row = el('div', 'crow', '<button type="button" class="main"><span></span></button><button type="button" class="mini ren" aria-label="Rename chat" title="Rename">✎</button><button type="button" class="mini del" aria-label="Delete chat" title="Delete">✕</button>');
     const b = row.querySelector('.main'), span = b.querySelector('span');
@@ -101,23 +107,30 @@ function recentRow(c) {
 }
 
 // ---------- pages ----------
+// null is the open chat. The message box is one and the same on Home and in a chat; styles (glass.css) go by data-at on the body
+const PAGES = { start: () => pageStart, folders: () => pageFolders, folder: () => pageFolder, tasks: () => pageTasks, agents: () => pageAgents, crew: () => pageCrew, skills: () => pageSkills, settings: () => pageSettings };   // looked up when opened: some are written in files that load later
+const BARE = ['home', 'tasks', 'agents'];                    // these lay out panels of their own
 function showPage(name, arg, redraw) {
-  if (name === 'trace' && map && !arg) return;         // the full map is already open: do not load it again
-  pageNow = name; pageArg = arg === undefined ? null : arg;
-  document.querySelectorAll('.side-nav button').forEach((b) => b.toggleAttribute('aria-current', b.dataset.page === name || (name === 'folder' && b.dataset.page === 'folders')));
-  document.querySelectorAll('.side-nav button[aria-current]').forEach((b) => b.setAttribute('aria-current', 'page'));
-  if (name !== 'trace') { traceClose(); page.classList.remove('full'); }
-  if (!name) { page.hidden = true; page.innerHTML = ''; drawRecents(); return; }
+  if (name === 'chats') name = null;
+  if (name === 'trace' && pageNow === 'trace' && map && !arg) return;         // the full map is already open: do not load it again
   const keep = redraw && (page.querySelector('input:focus, textarea:focus, select:focus') || (typeof arenaMenu !== 'undefined' && (arenaMenu || arenaNaming && arenaNaming.isConnected)));
   if (keep) return;                                  // do not wipe a form the person is typing in
-  page.hidden = false; page.innerHTML = '';
-  if (name === 'trace') { page.classList.add('full'); traceOpen(page, pageArg); drawRecents(); return; }
-  const col = el('div', 'col'); page.appendChild(col);
-  ({ chats: pageChats, start: pageStart, folders: pageFolders, folder: pageFolder, tasks: pageTasks, agents: pageAgents, skills: pageSkills })[name](col, pageArg);
-  drawRecents();
+  const was = pageNow, own = ['tools', 'web'].includes(name); pageNow = name || null; pageArg = arg === undefined ? null : arg;
+  document.body.dataset.at = !name ? 'chat' : name === 'home' || own ? name : 'page';
+  const tab = !name || name === 'start' ? 'chats' : name === 'folder' ? 'folders' : name;
+  document.querySelectorAll('.side-nav button').forEach((b) => { if (b.dataset.page === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  if (name !== 'trace' && name !== 'home') traceClose();
+  $('tools').hidden = name !== 'tools'; panePage(); drawRecents();
+  page.classList.toggle('full', name === 'trace'); page.classList.toggle('bare', BARE.includes(name));
+  if (name === 'home') { if (was === 'home' && page.querySelector('.home')) homeDraw(); else { page.hidden = false; homeOpen(page); } return; }
+  homeShut(); page.hidden = !name || own; page.innerHTML = '';
+  if (name === 'tools' && !redraw) refreshTools();
+  if (name === 'trace') traceOpen(page, pageArg);
+  if (!PAGES[name]) return;
+  PAGES[name]()(page.appendChild(el('div', 'col')), pageArg);
   if (name === 'tasks' && !redraw) awakeIntro();
 }
-document.querySelectorAll('.side-nav button').forEach((b) => { b.onclick = () => { showPage(b.dataset.page); }; });
+document.querySelectorAll('.side-nav button').forEach((b) => { b.onclick = () => { showPage(b.dataset.page); if (b.dataset.page === 'chats') input.focus(); }; });
 
 function chatRow(c, showFolder) {
   const r = el('div', 'row', `<div class="grow"><div class="t"></div><div class="d"></div></div>
@@ -129,21 +142,6 @@ function chatRow(c, showFolder) {
   rn.onclick = (e) => { e.stopPropagation(); renameChat(c, r.querySelector('.t')); };
   del.onclick = (e) => { e.stopPropagation(); delChat(c); };
   return r;
-}
-
-function pageChats(col) {
-  col.appendChild(el('h1')).textContent = 'Chats';
-  col.appendChild(el('p', 'lede')).textContent = 'Every chat is saved on this Mac. Only the one you have open uses memory.';
-  const q = el('input', 'search'); q.type = 'search'; q.placeholder = 'Search your chats'; q.setAttribute('aria-label', 'Search your chats');
-  col.appendChild(q);
-  const rows = el('div', 'rows'); col.appendChild(rows);
-  const draw = () => {
-    rows.innerHTML = '';
-    const list = lib.chats.filter((c) => !q.value || c.title.toLowerCase().includes(q.value.toLowerCase()));
-    if (!list.length) { rows.appendChild(el('p', 'empty-page')).textContent = q.value ? 'No chats match that.' : 'No chats yet. Start one with New chat.'; return; }
-    list.forEach((c) => rows.appendChild(chatRow(c, true)));
-  };
-  q.oninput = draw; draw(); q.focus();
 }
 
 // where a chat starts: pick the folder KARG works in
@@ -204,8 +202,6 @@ function pageFolder(col, path) {
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 function pageTasks(col) {
-  const head = el('div', 'page-head', '<div><h1>Agent Tasks</h1><p class="lede">Instructions KARG runs on a schedule, each in a new chat. They run while KARG is open and the Mac is awake, one at a time, after any reply in progress.</p></div><button class="btn primary" type="button">New task</button>');
-  col.appendChild(head);
   const form = el('form', 'pform', `<label>Name<input name="name" maxlength="80" placeholder="Morning news brief"></label>
     <label>Instructions<textarea name="prompt" required placeholder="Search the web for today's top AI news and write a 5-point summary to news.md"></textarea></label>
     <div class="inline">
@@ -221,7 +217,7 @@ function pageTasks(col) {
     <p class="hint" data-go style="margin:0;font-size:12.5px;color:var(--ink-3)"></p>
     <p class="hint" data-may style="margin:0;font-size:12.5px;color:var(--ink-3)"></p>
     <p class="err" hidden></p><div class="form-row"><button class="btn primary" type="submit">Save task</button><button class="btn" type="button">Cancel</button></div>`);
-  form.hidden = true; col.appendChild(form);
+  form.prepend(el('h2', '', 'A task for your agents'));
   const syncWd = () => { form.querySelector('.wd').hidden = form.every.value !== 'week'; form.querySelector('.tm').hidden = form.every.value === 'hand'; };
   const go = lib.tasks_go || { rank: [], menu_to: [] }, rankOpt = form.model.querySelector('[value=rank]'), macOpt = form.model.querySelector('[value=mac]');
   rankOpt.disabled = !go.ranked_ok; if (!go.ranked_ok) rankOpt.textContent = 'Your ranking (set it in the model menu first)'; macOpt.disabled = !go.backup_ok;
@@ -237,16 +233,16 @@ function pageTasks(col) {
     form.querySelector('[data-go]').textContent = m === 'crew' ? `${ids.length > 1 ? 'They take turns, in this order, and each one goes on from what the ones before it did. ' : ''}${to.length ? `The task and the files it reads can go to ${andList(to)}.` : 'It is not sent to a cloud AI.'}` : m === 'rank' ? `Uses cloud AIs: this task, and the files it reads in its folder, can go to ${all}. When one reaches its limit the next goes on, and ${go.backup} on this Mac finishes it.`
       : isTeam(m) ? (doer(m) ? `${doer(m).name} does the task, with ${doer(m).model_label}. ` + (doer(m).to.length ? `The task and the files it reads can go to ${doer(m).to.join(', ')}. ` + (doer(m).to.length > 1 ? 'When it runs out of usage, the next AI goes on in the same role.' : `When it runs out of usage, ${go.backup} on this Mac goes on in the same role.`) : 'It is not sent to a cloud AI.') : 'This agent is gone. Choose another one.')
       : m === 'mac' ? `Stays with ${go.backup}. It is not sent to a cloud AI.` : `Uses whatever is chosen in the menu when it runs, now ${go.menu}.` + (go.menu_to.length ? ` That is a cloud AI: the task and the files it reads can go to ${go.menu_to.join(', ')}.` : '');
-    form.querySelector('[data-may]').textContent = form.allow.value ? 'Commands can change anything on this Mac, not only this folder. KARG still asks before ones that look risky, but it can miss some. A question you leave open for 10 minutes counts as no, and the task goes on without that step.'
+    form.querySelector('[data-may]').textContent = perm.level === 'full' ? PERM_ALL : form.allow.value ? 'Commands can change anything on this Mac, not only this folder. KARG still asks before ones that look risky, but it can miss some. A question you leave open for 10 minutes counts as no, and the task goes on without that step.'
       : 'A task can use tools marked "Always allow" on its own. Anything else waits for your OK in its chat, so the task stops there until you answer.';
   };
   form.model.onchange = form.allow.onchange = syncGo;
   form.every.onchange = syncWd;
-  const fresh = (objective) => { form.hidden = false; form.dataset.id = ''; form.reset(); form.model.value = go.ranked_ok ? 'rank' : ''; if (typeof objective === 'string') form.every.value = 'hand'; arenaForm(form, null, typeof objective === 'string' ? objective : ''); syncWd(); syncGo(); form.prompt.focus(); };
-  const edit = (t) => { form.hidden = false; form.dataset.id = t.id; form.name.value = t.name; form.prompt.value = t.prompt; form.every.value = t.every;
+  const fresh = (objective) => { arenaShowForm(form); form.dataset.id = ''; form.reset(); form.model.value = go.ranked_ok ? 'rank' : ''; if (typeof objective === 'string') form.every.value = 'hand'; arenaForm(form, null, typeof objective === 'string' ? objective : ''); syncWd(); syncGo(); form.prompt.focus(); };
+  const edit = (t) => { arenaShowForm(form); form.dataset.id = t.id; form.name.value = t.name; form.prompt.value = t.prompt; form.every.value = t.every;
       form.at.value = t.at || '09:00'; form.weekday.value = String(t.weekday || 0); form.project.value = t.project || ''; form.model.value = t.model || ''; { const team = isTeam(t.model) ? t.team && t.team.length ? t.team : [t.model.slice(5)] : []; if (team.length > 1 || team[0] && team[0].startsWith('ai:')) form.crew(team, team.map((i) => nameOf(i).name || 'Deleted agent')); } form.allow.value = t.allow ? '1' : ''; arenaForm(form, t.id); syncWd(); syncGo(); form.prompt.focus(); };
-  head.querySelector('button').onclick = fresh; arenaNewTask = fresh; arenaEdit = (id) => { const t = lib.tasks.find((x) => x.id === id); if (t) edit(t); };
-  form.querySelector('.form-row .btn:not(.primary)').onclick = () => { form.hidden = true; };
+  arenaNewTask = fresh; arenaEdit = (id) => { const t = lib.tasks.find((x) => x.id === id); if (t) edit(t); };
+  form.querySelector('.form-row .btn:not(.primary)').onclick = arenaHideForm;
   form.onsubmit = async (e) => {
     e.preventDefault();
     let project = form.project.value || null;
@@ -255,33 +251,9 @@ function pageTasks(col) {
       weekday: Number(form.weekday.value), project, ...(form.model.value === 'crew' ? { model: 'team:' + ids[0], team: ids } : { model: form.model.value, team: isTeam(form.model.value) ? [form.model.value.slice(5)] : [] }), allow: form.allow.value === '1' };
     const r = await postj('/api/lib/task/save', body);
     if (!r.ok) { const er = form.querySelector('.err'); er.hidden = false; er.textContent = r.error || 'Could not save it.'; return; }
-    await arenaSaved(form, r.task.id); form.hidden = true; document.activeElement.blur(); libRefresh();
+    await arenaSaved(form, r.task.id); arenaGo(form.elements.objective && form.elements.objective.value || 'tasks', `i:task:${r.task.id}`); document.activeElement.blur(); arenaHideForm(); libRefresh();
   };
-  if (arenaPage(col, head, form)) return;
-  if (native) {
-    const a = el('div', 'awake-card', `<div class="grow"><div class="t">Keep this Mac awake</div><div class="d" data-awake-text></div>
-      <p>KARG runs on this Mac, so tasks stop if it goes to sleep. While tasks run:</p>
-      <ul><li>Keep the Mac plugged in.</li><li>Leave a MacBook's lid open. Closing it puts the Mac to sleep.</li><li>Keep KARG open. Closing its window quits it.</li></ul>
-      <p>The screen can still turn off and lock. On battery this pauses at 20% until you plug in. After a restart, open KARG again.</p></div>`);
-    awakeSw(a); col.appendChild(a); drawAwake();
-  }
-  const rows = el('div', 'rows'); col.appendChild(rows);
-  if (!lib.tasks.length) { rows.appendChild(el('p', 'empty-page')).textContent = 'No agent tasks yet.'; return; }
-  lib.tasks.forEach((t) => {
-    const r = el('div', 'row', `<div class="grow"><div class="t"></div><div class="d when"></div></div>
-      <div class="acts show"><button class="ghost" type="button">Run now</button><button class="ghost" type="button">Edit</button><button class="ghost" type="button">Delete</button></div>`);
-    r.querySelector('.t').textContent = t.name;
-    const next = t.on && t.next_run ? `next ${new Date(t.next_run * 1000).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : t.every === 'hand' ? '' : 'paused';
-    r.querySelector('.d').textContent = [t.when, next, t.last_run ? `last ran ${ago(t.last_run)}` : '', t.model === 'rank' ? `your ranking, can go to ${go.rank.join(', ')}` : isTeam(t.model) ? ((team) => team.length ? `done by ${team.map((x) => x.model_label === x.name ? x.name : `${x.name} (${x.model_label.startsWith(x.name + ', ') ? x.model_label.slice(x.name.length + 2) : x.model_label})`).join(', then ')}${team.some((x) => x.to.length) ? `, can go to ${[...new Set(team.flatMap((x) => x.to))].join(', ')}` : ''}` : 'its agent is gone, choose another one')((t.team && t.team.length ? t.team : [t.model.slice(5)]).map(nameOf).filter((x) => x.model_label)) : t.model === 'mac' ? 'on this Mac' : go.menu_to.length ? `can go to ${go.menu_to.join(', ')}` : '', t.allow ? 'runs commands without asking' : ''].filter(Boolean).join('  ·  ');
-    r.querySelector('.grow').onclick = () => { if (t.last_chat && lib.chats.some((c) => c.id === t.last_chat)) openChat(t.last_chat); };
-    r.querySelector('.grow').title = t.last_chat ? 'Open its last run' : '';
-    const [run, ed, del] = r.querySelectorAll('.acts button');
-    run.onclick = async () => { if (busy) { alert('KARG is busy. Try again when the current reply finishes.'); return; } const x = await postj('/api/lib/task/run', { id: t.id }); if (x.ok) showPage(null); else alert(x.error); };
-    ed.onclick = () => edit(t);
-    del.onclick = () => { if (confirm(`Delete the task “${t.name}”? Chats it already made stay.`)) api('/api/lib/task/remove', { id: t.id }); };
-    if (t.every !== 'hand') r.insertBefore(sw(!!t.on, (on) => api('/api/lib/task/toggle', { id: t.id, on }), 'Task on'), r.querySelector('.acts'));
-    rows.appendChild(r);
-  });
+  arenaPage(col, form);
 }
 
 // ---------- keep awake: the app holds the state (Awake in main.swift) and calls kernAwake whenever it changes ----------
@@ -304,7 +276,7 @@ function awakeIntro() {                               // once, on the first visi
   native.postMessage({ action: 'awakeIntroSeen' }); awake.seen = true;
   const v = el('div', 'viewer adult', `<div class="vbox" role="dialog" aria-modal="true" aria-labelledby="awake-t"><h2 id="awake-t">Keep your Mac awake for Agent Tasks</h2>
     <p>KARG runs on this Mac, so tasks stop if it goes to sleep. Turn this on, keep your Mac plugged in, and leave the lid open with KARG running. The screen can still turn off.</p>
-    <p>You can change it any time in the sidebar.</p>
+    <p>You can change it any time in Settings.</p>
     <div class="row"><button class="btn primary" type="button">Turn on</button><button class="btn" type="button">Not now</button></div></div>`);
   const [go, no] = v.querySelectorAll('.btn');
   const end = (on) => { document.removeEventListener('keydown', key, true); v.remove(); if (on) native.postMessage({ action: 'keepAwake', on: true }); };
@@ -315,8 +287,7 @@ function awakeIntro() {                               // once, on the first visi
   go.onclick = () => end(true); no.onclick = () => end(false); document.addEventListener('keydown', key, true);
   document.body.appendChild(v); go.focus();
 }
-$('awake-on').onclick = () => showPage('tasks');
-if (native) { const awakeRow = $('awake'); awakeSw(awakeRow); awakeRow.hidden = false; drawAwake(); }
+$('awake-on').onclick = () => showPage('settings');
 
 async function pageSkills(col) {
   col.appendChild(el('h1')).textContent = 'Skills';
@@ -324,7 +295,7 @@ async function pageSkills(col) {
   const form = el('form', 'pform', `<label>Add skills from a GitHub link<input name="url" placeholder="https://github.com/owner/repo" spellcheck="false" required></label>
     <div class="form-row"><button class="btn primary" type="submit">Add</button></div>`);
   col.appendChild(form);
-  form.onsubmit = (e) => { e.preventDefault(); const v = form.url.value.trim(); if (!v) return; install('auto', v, {}); form.url.value = ''; openDrawer(true); };
+  form.onsubmit = (e) => { e.preventDefault(); const v = form.url.value.trim(); if (!v) return; install('auto', v, {}); form.url.value = ''; showPage('tools'); };
   const rows = el('div', 'rows'); col.appendChild(rows);
   const d = await getj('/api/tools'); if (!d) return;
   if (!d.skills.length) { rows.appendChild(el('p', 'empty-page')).textContent = 'No skills yet.'; return; }
@@ -342,14 +313,12 @@ async function postj(path, body) {
   return { ok: r.ok, ...j };
 }
 
-// sidebar show / hide (remembered)
-function sideOn(on) {
-  document.body.classList.toggle('side-off', !on); $('side-show').hidden = on; localStorage.setItem('kern-side', on ? '1' : '0');
-}
-$('side-hide').onclick = () => sideOn(false);
-$('side-show').onclick = () => sideOn(true);
-sideOn(localStorage.getItem('kern-side') !== '0');
+// the list of chats beside the open one: show / hide
+function listOn(on) { document.body.classList.toggle('list-off', !on); $('list-btn').setAttribute('aria-expanded', String(on)); }
+const listShown = () => !!$('list').offsetWidth;
+$('list-btn').onclick = () => { document.body.classList.add('list-asked'); listOn(!listShown()); };      // asked for: also shown where a small window leaves it out
+listOn(true);
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && pageNow && !document.querySelector('.drawer:not([hidden])')) showPage(null);
-  if ((e.metaKey || e.ctrlKey) && e.key === '\\') { e.preventDefault(); sideOn(document.body.classList.contains('side-off')); }
+  if (e.key === 'Escape' && !e.defaultPrevented && pageNow && !['home', 'onboard'].includes(pageNow)) showPage('home');
+  if ((e.metaKey || e.ctrlKey) && e.key === '\\' && !pageNow) { e.preventDefault(); $('list-btn').click(); }
 });

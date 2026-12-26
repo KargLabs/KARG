@@ -181,6 +181,7 @@ def doc(path, question, budget=DOC_CHARS):
 
 def one_page(url, question):
     txt, ls = page(url, 6, question if LISTY.search(question) else '')
+    if len(txt) <= DOC_CHARS: return (ls + '\n' if ls else '') + txt   # a page that fits is given whole: picking lines could drop the text and keep a note
     r = rank([(0, p, h, t) for p, h, t in windows(txt)[:600]], question)
     pick, used, seen = [], 0, []
     for s, it in r:

@@ -16,13 +16,14 @@ vec3 place(vec3 p, float spin){
   return v;
 }
 vec4 project(vec3 v){ return vec4(v.xy * uLens, (v.z - 0.1) , v.z); }`;
+// Empty space stays see-through, so the page behind it shows: black here, KARG's own background inside KARG.
 // Millions of overlapping dots add up to far more light than a screen can show. This dims the total but keeps its color.
 const TONE_VS = `#version 300 es
 out vec2 uv; void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); uv = p; gl_Position = vec4(p * 2.0 - 1.0, 0, 1); }`;
 const TONE_FS = `#version 300 es
 precision highp float; in vec2 uv; uniform sampler2D uTex; out vec4 o;
 void main(){ vec3 c = texture(uTex, uv).rgb; float l = max(c.r, max(c.g, c.b)) + 1e-5, k = l < 0.7 ? l : 1.0 - 0.3 * exp(-(l - 0.7) * 2.0);
-  o = vec4(mix(c / l * k, vec3(k), 0.5 * smoothstep(1.0, 8.0, l)) + vec3(0.008, 0.007, 0.01), 1.0); }`;
+  o = vec4(mix(c / l * k, vec3(k), 0.5 * smoothstep(1.0, 8.0, l)), min(1.0, k)); }`;
 const DOT_VS = `#version 300 es
 precision highp float; ${CAMERA}
 layout(location=0) in vec3 aPos; layout(location=1) in vec4 aRgb; layout(location=2) in float aSize; layout(location=3) in float aTime; layout(location=4) in float aShow; layout(location=5) in float aSpin;
@@ -41,7 +42,7 @@ const DOT_FS = `#version 300 es
 precision mediump float; in vec4 c; out vec4 o;
 void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; if (r > 1.0) discard;
   float core = smoothstep(0.42, 0.24, r), glow = pow(1.0 - r, 2.6) * 0.34;
-  o = vec4(mix(c.rgb, vec3(1), core * 0.14) * (core + glow) * c.a, 1.0); }`;
+  vec3 l = mix(c.rgb, vec3(1), core * 0.14) * (core + glow) * c.a; o = vec4(l, max(l.r, max(l.g, l.b))); }`;
 const LINE_VS = `#version 300 es
 precision highp float; ${CAMERA}
 layout(location=0) in vec3 aPos; layout(location=1) in vec4 aRgb; layout(location=2) in vec3 aMeta; layout(location=4) in float aShow; layout(location=5) in float aSpin;
@@ -52,10 +53,10 @@ void main(){
   c = vec4(aRgb.rgb, aRgb.a * aShow * born * uGain * (1.0 + 2.2 * smoothstep(0.93, 1.0, s)));
 }`;
 const LINE_FS = `#version 300 es
-precision mediump float; in vec4 c; out vec4 o; void main(){ o = vec4(c.rgb * c.a, 1.0); }`;
+precision mediump float; in vec4 c; out vec4 o; void main(){ vec3 l = c.rgb * c.a; o = vec4(l, max(l.r, max(l.g, l.b))); }`;
 
 export function createMap(canvas) {
-  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+  const gl = canvas.getContext('webgl2', { antialias: false, alpha: true, premultipliedAlpha: true, powerPreference: 'high-performance' });
   if (!gl) return null;
   const program = (vs, fs) => {
     const p = gl.createProgram();
@@ -148,7 +149,7 @@ export function createMap(canvas) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, target); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
     }
     gl.bindTexture(gl.TEXTURE_2D, null); gl.bindFramebuffer(gl.FRAMEBUFFER, wide ? target : null);
-    gl.viewport(0, 0, w, h); if (wide) gl.clearColor(0, 0, 0, 1); else gl.clearColor(0.008, 0.007, 0.01, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     if (!data?.n) { if (wide) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.clear(gl.COLOR_BUFFER_BIT); } return; }
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     camera(lines); gl.uniform1f(lines.u.uGain, 0.6 * Math.min(1, Math.sqrt(180000 / data.lines.n))); gl.bindVertexArray(sets.lines.vao); gl.drawArrays(gl.LINES, 0, data.lines.n);

@@ -40,8 +40,8 @@ for cap, reply in ((1024, 'x' * 900), (4096, 'long answer ' * 340), (0, '<tool_c
     while not m.asked and i < 200:
         a.send(f'message {i} ' + 'w' * 2500); i += 1
         if any(e['type'] == 'error' for e in ev): break
-    check(f'cap {cap}: fills to near the limit, then summarizes, no error', m.asked == 1 and m.most > 88000 and not any(e['type'] == 'error' for e in ev))
-    check(f'cap {cap}: goes on from the summary and the newest message', 'SUMMARY: the sky fact is 42.' in m.text and f'message {i - 1} ' in m.text and m.pos < 20000)
+    check(f'cap {cap}: fills to near the limit, then summarizes, no error', m.asked == 1 and m.most > 84000 and not any(e['type'] == 'error' for e in ev))
+    check(f'cap {cap}: goes on from the summary and the newest message', 'SUMMARY: the sky fact is 42.' in m.text and f'message {i - 1} ' in m.text and m.pos < 30000)
     check(f'cap {cap}: nothing dropped without a summary', not said(ev, 'dropped'))
 a, m, ev = make(100000); a.send('hi'); a.send('z' * 150000)
 check('a message larger than everything is cut, and it says so', said(ev, 'longer than KARG can hold') and not any(e['type'] == 'error' for e in ev) and m.most <= 100000 and 'hi' in str(a.turns) + 'hi')

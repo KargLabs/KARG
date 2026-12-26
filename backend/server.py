@@ -9,7 +9,7 @@ from urllib.parse import urlparse, parse_qs
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 # secure connections: the compiled app looks for certificates in a folder that only exists where Python 3.14 was installed, so use the Mac's own list
 if os.path.isfile('/etc/ssl/cert.pem'): os.environ.setdefault('SSL_CERT_FILE', '/etc/ssl/cert.pem')
-import agentsetup, browserview, cloud, longjob, handoff, media, safety, team, trace
+import agentsetup, browserview, cloud, longjob, handoff, media, permissions, safety, team, trace
 UI = os.environ.get('KERN_UI_DIR', os.path.join(os.path.dirname(HERE), 'ui'))
 SUPPORT = os.environ.get('KERN_SUPPORT') or os.path.expanduser('~/Library/Application Support/KARG'); os.makedirs(SUPPORT, exist_ok=True)
 SETTINGS = os.path.join(SUPPORT, 'settings.json')
@@ -58,7 +58,7 @@ if KIND == 'next':
 listeners = []; L = threading.Lock()
 DEFAULT_FOLDER = os.path.expanduser('~/KARG')          # chats without a folder of their own belong here
 state = {'phase': 'loading', 'busy': False, 'workspace': settings['workspace'], 'ram_gb': 0, 'cache_mb': 0, 'speed': 0,
-         'mock': A.mock, 'error': None, 'onboarded': settings.get('onboarded', False), 'learn': settings.get('learn', False), 'strict': False}
+         'mock': A.mock, 'error': None, 'onboarded': settings.get('onboarded', False), 'learn': settings.get('learn', False), 'strict': False, 'permission': permissions.saved(settings)}
 history = []          # what the window shows, so a reload can redraw it
 
 
@@ -143,7 +143,7 @@ def get_reg():
     global reg
     if reg is None:
         from registry import Registry
-        reg = Registry(settings['workspace'], log_action, emit)
+        reg = Registry(settings['workspace'], log_action, emit); reg.level = permission()['level']
     return reg
 
 
@@ -512,9 +512,9 @@ def make_agent(choice, tools_ready=None):
         else:
             m = EngineModel(long_context=long, ctx=settings.get('context_tokens', 100000), src=src)
     else:
-        from apimodel import ApiModel
+        from apimodel import ApiModel, context_of
         base, name = choice.split('|', 1)
-        m = ApiModel(base, name, ctx=int(settings.get('api_context', 32768)))
+        m = ApiModel(base, name, ctx=context_of(base, name, settings.get('model_servers', []), int(settings.get('api_context', 32768))))
         emit({'type': 'status', 'state': 'loading', 'label': f'Connecting to {name}'})
         try:
             import urllib.request
@@ -877,6 +877,7 @@ def model_label(choice):
     if choice.startswith('kern:'):
         import download
         return clean_label((download.spec(download.model_dir(choice[5:])) or {}).get('label') or choice[5:])
+    if '|' not in choice: return 'ChatGPT' if choice == 'agent:chatgpt' else choice.split(':')[-1].capitalize()          # an AI this KARG no longer has: agents saved with it are still shown
     return os.path.basename(choice.split('|', 1)[1]).removesuffix('.gguf')
 
 
@@ -935,6 +936,82 @@ def switch_now(choice):
 
 
 _saving = threading.Lock()
+
+
+LOOK = {'theme': ('light', 'dark'), 'bg': ('silk', 'waves', 'trails', 'sky', 'own')}      # the first of each is what a new KARG opens with
+
+
+def look(d=None):
+    d = settings.get('look') if d is None else d; d = d if isinstance(d, dict) else {}
+    d = {k: d[k] if d.get(k) in v else v[0] for k, v in LOOK.items()}
+    if d['bg'] == 'own' and not own_look(): d['bg'] = 'silk'
+    return d
+
+
+def own_look():
+    """the person's own background, kept on this Mac: its three pictures (look.js makes them) under a name nobody can guess, and how solid
+    the panels must be for words to stay readable on it"""
+    o = settings.get('look_own'); o = o if isinstance(o, dict) else {}
+    return o if re.fullmatch('[0-9a-f]{24}', str(o.get('id'))) and all(os.path.isfile(own_file(o['id'], s)) for s in OWN) else None
+
+
+OWN = {'': 12_000_000, '-soft': 1_000_000, '-dot': 200_000}      # the picture, its soft copy for the panels, its dot
+def own_file(n, s): return os.path.join(SUPPORT, 'look', f'own-{n}{s}.jpg')
+
+
+def own_style(o):
+    return (f'--scene:url(/look/own-{o["id"]}.jpg);--soft:url(/look/own-{o["id"]}-soft.jpg);--own-dot:url(/look/own-{o["id"]}-dot.jpg);'
+            f'--own-light:{float(o["light"]):.2f};--own-dark:{float(o["dark"]):.2f};--own-dim:{float(o.get("dim") or 0):.2f}')
+
+
+def own_save(body):
+    """keeps a new picture, or with nothing given takes the saved one away"""
+    import base64, secrets
+    old = settings.get('look_own') or {}; new = None
+    if body.get('pictures'):
+        n = secrets.token_hex(12); os.makedirs(os.path.join(SUPPORT, 'look'), exist_ok=True); got = {}
+        for s, most in OWN.items():
+            b = base64.b64decode(str(body['pictures'].get(s) or '').split(',', 1)[-1])
+            if not b.startswith(b'\xff\xd8\xff') or len(b) > most: raise ValueError('KARG could not use that picture.')
+            got[s] = b
+        new = {'id': n, **{k: min(.9, max(.4, float(body[k]))) for k in ('light', 'dark')}, 'dim': min(.2, max(0., float(body.get('dim') or 0)))}
+        for s, b in got.items():
+            with open(own_file(n, s), 'wb') as fh: fh.write(b)
+    settings['look_own'] = new; settings['look'] = look({**look(), 'bg': 'own' if new else 'silk' if look()['bg'] == 'own' or (settings.get('look') or {}).get('bg') == 'own' else look()['bg']}); save_settings()
+    if re.fullmatch('[0-9a-f]{24}', str(old.get('id'))):
+        for s in OWN:
+            try: os.remove(own_file(old['id'], s))
+            except OSError: pass
+    return {'ok': True, **settings['look'], 'style': own_style(new) if new else ''}
+
+
+def permission():
+    return permissions.saved(settings)
+
+
+def set_permission(b):
+    """the person picked a level. The first time Full access is chosen, the window explains it and sends understood"""
+    level = b.get('level')
+    if level not in permissions.LEVELS: raise ValueError('KARG does not know that level.')
+    if level == 'full' and not settings.get('full_ok'):
+        if b.get('understood') is not True: return {**permission(), 'explain': True}
+        settings['full_ok'] = datetime.datetime.now().isoformat(timespec='seconds')
+    was = permission()['level']; settings['permission'] = get_reg().level = level; save_settings(); state['permission'] = permission()
+    if level != was: log_action('permission level', {'from': was, 'to': level}, 'chosen by the person')
+    emit({'type': 'permission', **permission()}); open_questions(); return permission()
+
+
+def open_questions():
+    """a goal's questions that the level now covers count as allowed. What an Abliterated model asked stays open"""
+    import goal
+    for oid, g in goal.load().items():
+        for a in goal.open_asks(g):
+            if a.get('strict', True): continue
+            try: name, args = json.loads(a['key'])
+            except (KeyError, TypeError, ValueError): continue
+            if permissions.goes(get_reg().level, name.split('.')[-1], args, settings['workspace']):
+                try: goal_act('answer', {'id': oid, 'q': a['id'], 'allow': True})
+                except ValueError: pass
 
 
 def save_settings():
@@ -1927,11 +2004,13 @@ class H(BaseHTTPRequestHandler):
             if (qs.get('download') or [''])[0]:
                 self.send_header('Content-Disposition', 'attachment; filename="%s"' % os.path.basename(fp).replace('"', ''))
             self.send_header('Content-Length', str(len(b))); self.send_header('Cache-Control', 'no-store'); self.end_headers(); self.wfile.write(b); return
-        path = 'index.html' if u.path in ('/', '') else u.path.lstrip('/')
-        f = os.path.realpath(os.path.join(UI, path))
-        if not f.startswith(os.path.realpath(UI)) or not os.path.isfile(f):
+        path = 'index.html' if u.path in ('/', '') else u.path.lstrip('/'); own = re.fullmatch('look/own-([0-9a-f]{24})(-soft|-dot)?\\.jpg', path)
+        f = own_file(own[1], own[2] or '') if own else os.path.realpath(os.path.join(UI, path))
+        if not own and not f.startswith(os.path.realpath(UI)) or not os.path.isfile(f):
             return self._json(404, {'error': 'not found'})
         b = open(f, 'rb').read()
+        if path == 'index.html':                             # the person's background and light or dark, already there when the page is first drawn
+            k = look(); b = b.replace(b'<html lang="en">', f'<html lang="en" data-theme="{k["theme"]}" data-bg="{k["bg"]}" style="{own_style(o) if (o := own_look()) else ""}">'.encode(), 1)
         self.send_response(200); self.send_header('Content-Type', mimetypes.guess_type(f)[0] or 'application/octet-stream')
         self.send_header('Content-Length', str(len(b))); self.send_header('Cache-Control', 'no-store'); self.end_headers(); self.wfile.write(b)
 
@@ -1976,6 +2055,12 @@ class H(BaseHTTPRequestHandler):
             finally:
                 run_lock.release()
             return self._json(200, {'read': n})
+        if u.path == '/api/look':
+            settings['look'] = look({**look(), **{k: body.get(k) for k in LOOK if body.get(k)}}); save_settings(); return self._json(200, {'ok': True, **settings['look']})
+        if u.path == '/api/look/own':
+            try: return self._json(200, own_save(body))
+            except (ValueError, TypeError, KeyError, AttributeError): return self._json(400, {'error': 'KARG could not use that picture.'})
+            except OSError: return self._json(400, {'error': 'KARG could not keep that picture.'})
         if u.path == '/api/onboard':                         # first run: Personalize (import chats) or Learn as I go
             import base64, profile
             n = 0
@@ -1995,6 +2080,9 @@ class H(BaseHTTPRequestHandler):
                     settings['model'] = 'kern'; save_settings()
                 state['phase'] = 'loading'; threading.Thread(target=boot, daemon=True).start()
             return self._json(200, {'ok': True})
+        if u.path == '/api/permission':                      # how much KARG does without asking: only the button by the message box sends this
+            try: return self._json(200, set_permission(body))
+            except ValueError as e: return self._json(400, {'error': str(e)})
         if u.path == '/api/outcheck':                        # a link the person clicked in a reply: does its address carry private data?
             f = get_reg().out.found(str(body.get('url') or '')[:20000], 8)
             return self._json(200, {'holds': f})
@@ -2124,7 +2212,7 @@ class H(BaseHTTPRequestHandler):
             try: got = arena_do(u.path[len('/api/arena/'):], body)
             except ValueError as e: return self._json(400, {'error': str(e)})
             emit({'type': 'library'}); return self._json(200, {'ok': True, **got})
-        if u.path in ('/api/agents/save', '/api/agents/remove', '/api/team'):
+        if u.path in ('/api/agents/save', '/api/agents/remove', '/api/agents/restore', '/api/team'):
             if state['busy']: return self._json(409, {'error': 'Wait for KARG to finish this reply first.'})
             if u.path == '/api/team':
                 ids = [i for i in body.get('ids') or [] if isinstance(i, str)]; ms = team.members(ids)
@@ -2137,6 +2225,7 @@ class H(BaseHTTPRequestHandler):
                 return self._json(200, {'ok': True, **crew_public()})
             try:
                 if u.path == '/api/agents/remove': team.remove(body.get('id')); a = None
+                elif u.path == '/api/agents/restore': a = team.restore(body.get('id'))
                 else:
                     bad = usable({'name': team.line(body.get('name'), team.NAME) or 'this agent', 'model': str(body.get('model') or '')}) if body.get('model') else None
                     if bad: return self._json(400, {'error': bad})

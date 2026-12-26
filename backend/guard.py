@@ -56,7 +56,12 @@ def similar(a, b):
     return len(a & b) / min(len(a), len(b)) >= NEAR and len(a & b) >= 2
 
 
+MAKES = ('write_file', 'edit_file')        # each one is a step forward in building something, not another look
+
+
 class Guard:
+    room = 1                # a model with a large context may look things up more often in one message (set by its agent)
+
     def __init__(self):
         self.reset('')
 
@@ -102,18 +107,19 @@ class Guard:
                 if any(n == name and similar(w, o) for n, o in self.searches):
                     self.final = True; self.log.append(('near-repeat', name))
                     return 'You already searched almost the same thing and have the result above. ' + FINAL
-        if self.runs >= MAX_RUNS and not acts:
+        if self.runs >= MAX_RUNS * self.room and not acts and name not in MAKES:
             self.final = True; self.log.append(('cap', name))
             return 'That is enough tool calls for one question. ' + FINAL
         return None
 
     # ---- after it ran ----
     def after(self, name, args, result, ok=True):
-        if not ACTS.match(name):
+        if not ACTS.match(name) and name not in MAKES:
             self.runs += 1
         if WRITES.search(name):
             self.seen.clear()            # something changed, so reading the same thing again can be real
         elif ok:
+            if name == 'run': self.seen.clear()      # a command can change what was read before
             self.seen[key(name, args)] = True
             if SEARCHY.search(name):
                 self.searches.append((name, words(args)))
@@ -121,7 +127,7 @@ class Guard:
             self.outs.append((name, result))
         else:
             k = key(name, args); self.fails[k] = self.fails.get(k, 0) + 1
-        if self.runs >= WRAP_AT and not self.final and not ACTS.match(name):
+        if self.runs >= WRAP_AT * self.room and not self.final and not ACTS.match(name) and name not in MAKES:
             self.final = True; self.log.append(('wrap', name))
             return result + '\n\n' + 'That is a lot of tool calls for one question. ' + FINAL
         return result

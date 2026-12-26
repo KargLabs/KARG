@@ -5,7 +5,7 @@ const crewNames = () => crew.names;
 function crewSet(t) { if (!t) return; crew = { ids: t.ids || [], names: t.names || [], companies: t.companies || [] }; crewDraw(); }
 async function crewLoad() {
   const d = await getj('/api/agents'); if (!d) return;
-  agentsMade = d.agents; agentsMost = d.most; crewSet(d.team); if (pageNow === 'agents') showPage('agents', null, true);
+  agentsMade = d.agents; agentsMost = d.most; crewSet(d.team); if (pageNow === 'crew') showPage('crew', null, true); homeSmall();
 }
 const crewWords = (n) => n.length < 3 ? n.join(', then ') : `${n[0]}, then ${n.length - 1} more`;
 let crewOpen = false;
@@ -54,18 +54,41 @@ async function agentOk(model, d) {
   return !(m && m.strict && !d.strict_ok) || askAdult();
 }
 
+// Your agents: everyone the person built, and deleting them (with Undo)
+function pageCrew(col) {
+  col.classList.add('wide'); const head = el('div', 'page-head', '<div><h1>Your agents</h1><p class="lede">Pick them for a chat above its message box, or send them on a job in Agent Tasks.</p></div><button class="btn primary" type="button">New agent</button>');
+  head.querySelector('button').onclick = () => { agentDraft = {}; showPage('agents'); }; col.appendChild(head);
+  if (!agentsMade.length) { col.appendChild(el('p', 'empty-page')).textContent = 'You have not built an agent yet.'; return; }
+  const box = col.appendChild(el('div', 'crew-cards')); agentsMade.forEach((a) => box.appendChild(crewCard(a)));
+}
+function crewCard(a) {
+  const c = el('article', 'acard', `<header>${FACE}<div><h2></h2><p class="d"></p></div></header><p class="job"></p><p class="d sent"></p><div class="acts"><button class="btn" type="button">Edit</button><button class="btn" type="button">Delete</button></div>`), [ed, del] = c.querySelectorAll('.acts button');
+  c.querySelector('h2').textContent = a.name; c.querySelector('header .d').textContent = a.model_label; c.querySelector('.job').textContent = c.querySelector('.job').title = a.role; c.querySelector('.sent').textContent = a.cloud.length ? `Its chats go to ${andList(a.cloud)}` : 'Stays on this Mac';
+  ed.setAttribute('aria-label', `Edit ${a.name}`); del.setAttribute('aria-label', `Delete ${a.name}`);
+  ed.onclick = () => { agentDraft = { id: a.id, name: a.name, role: a.role, model: a.model, pick: a.pick || '', pick_name: a.pick_name || '', backup: a.backup || '', backup_pick: a.backup_pick || '', backup_name: a.backup_name || '' }; showPage('agents'); };
+  del.onclick = async () => {
+    const team = crew.ids.includes(a.id) ? crew.ids : null, x = await post('/api/agents/remove', { id: a.id }); if (x.error) return toast(x.error);
+    if (agentDraft.id === a.id) agentDraft = {}; await crewLoad();
+    toast(`${a.name} is deleted. The chats it worked on stay.`, async () => { const r = await post('/api/agents/restore', { id: a.id }); if (r.error) return toast(r.error); if (team) await post('/api/team', { ids: team }); crewLoad(); });
+  };
+  return c;
+}
+
+const FACE = '<span class="face"><i></i></span>';            // the helmet every agent wears
+const JOBS = ['Writes my emails', 'Checks my homework', 'Plans a trip'];
 function pageAgents(col) {
-  col.appendChild(el('h1')).textContent = 'Build an agent';
-  col.appendChild(el('p', 'lede')).textContent = 'Pick an AI and its model, name your agent and say what it does. Then add it to any chat, just above the message box.';
-  const form = el('form', 'pform', `<label>AI<select name="model" required><option value="">Looking for models…</option></select></label>
+  const side = page.appendChild(el('aside', 'glass agent-look', `${FACE}<strong></strong><span class="d"></span><p></p>`)); side.setAttribute('aria-label', 'How it will look'); col.classList.add('glass');
+  col.appendChild(el('h1')).textContent = agentDraft.id ? `Edit ${agentDraft.name}` : 'Build an agent';
+  const form = el('form', 'pform', `<label>Name<input name="who" required maxlength="30" autocomplete="off" placeholder="Scout"></label>
+    <label>What it does<input name="role" required maxlength="200" autocomplete="off" placeholder="Finds facts on the web and lists the sources"></label>
+    <label>AI<select name="model" required><option value="">Looking for models…</option></select></label>
     <label hidden>Model<select name="pick"></select></label>
     <div class="inline" hidden data-backup><label>Backup when it runs out of usage<select name="backup"></select></label><label hidden>Backup model<select name="backup_pick"></select></label></div>
     <p class="hint" data-then role="status" hidden></p>
-    <label>Name<input name="who" required maxlength="30" autocomplete="off" placeholder="Scout"></label>
-    <label>What it does<input name="role" required maxlength="200" autocomplete="off" placeholder="Finds facts on the web and lists the sources"></label>
     <p class="err" role="alert" hidden></p>
     <div class="form-row"><button class="btn primary" type="submit"></button><button class="btn" type="button">Cancel</button></div>`);
-  col.appendChild(form); const [go, no] = form.querySelectorAll('.form-row .btn'), sel = form.elements.model, pick = form.elements.pick, bak = form.elements.backup, bpick = form.elements.backup_pick, then = form.querySelector('[data-then]'), err = form.querySelector('.err'); let models = null;
+  col.appendChild(form); if (!agentDraft.role) { const ideas = el('div', 'chips'); JOBS.forEach((t) => { const b = ideas.appendChild(el('button', 'chip', t)); b.type = 'button'; b.onclick = () => { form.elements.role.value = t; form.oninput({ target: form.elements.role }); form.elements.who.focus(); }; }); form.elements.role.closest('label').after(ideas); }
+  const [go, no] = form.querySelectorAll('.form-row .btn'), sel = form.elements.model, pick = form.elements.pick, bak = form.elements.backup, bpick = form.elements.backup_pick, then = form.querySelector('[data-then]'), err = form.querySelector('.err'); let models = null;
   const which = () => { const a = models && models.cloud.agents.find((x) => x.id === sel.value), on = !!a && a.state === 'ready'; pick.closest('label').hidden = !on; if (on) fillModels(pick, a, agentDraft.pick, agentDraft.pick_name); else pick.dataset.ai = ''; backup(true); };
   const backup = (list) => {                              // who goes on when the plan of this agent's AI is used up, in plain words
     const c = models && models.cloud, a = c && c.agents.find((x) => x.id === sel.value), by = (id) => c.agents.find((x) => x.id === id), box = form.querySelector('[data-backup]'); box.hidden = !a; then.hidden = !a && sel.value !== 'rank';
@@ -82,29 +105,20 @@ function pageAgents(col) {
     then.textContent = line.length ? `If ${a.label} runs out of usage, ${by(line[0]).label} (${by(line[0]).company}) takes over with the same role${line[0] === (b && b.id) && agentDraft.backup_pick ? '' : (c.mids || []).includes(line[0]) ? ', on its middle model' : ', on its default model'}. After that: ${thenList([...line.slice(1).map((id) => by(id).label), `${home} on this Mac`])}. The chat goes along to each one.`
       : `If ${a.label} runs out of usage, ${home} on this Mac takes over with the same role.` + (bak.value ? '' : ' To let another company take over, choose a backup or set your ranking in the model menu.');
   };
-  const fill = () => { form.elements.who.value = agentDraft.name || ''; form.elements.role.value = agentDraft.role || ''; if (models) { sel.value = agentDraft.model || ''; which(); } go.textContent = agentDraft.id ? 'Save changes' : 'Create agent'; no.hidden = !agentDraft.id; err.hidden = true; };
+  const show = () => { const o = sel.selectedOptions[0]; side.querySelector('strong').textContent = form.elements.who.value.trim() || 'Your agent'; side.querySelector('.d').textContent = sel.value ? o.textContent : 'No model yet'; side.querySelector('p').textContent = form.elements.role.value.trim() || 'Say what it does, and it shows up here.'; };
+  const fill = () => { form.elements.who.value = agentDraft.name || ''; form.elements.role.value = agentDraft.role || ''; if (models) { sel.value = agentDraft.model || ''; which(); } go.textContent = agentDraft.id ? 'Save changes' : 'Create agent'; no.hidden = !agentDraft.id; err.hidden = true; show(); };
   form.oninput = (e) => {
     agentDraft = { ...agentDraft, name: form.elements.who.value, role: form.elements.role.value, model: sel.value || agentDraft.model };
-    if (e.target === sel) { agentDraft.pick = ''; if (agentDraft.backup === sel.value) agentDraft.backup = agentDraft.backup_pick = ''; which(); } else if (e.target === bak) { agentDraft.backup = bak.value; agentDraft.backup_pick = ''; bpick.dataset.ai = ''; backup(); } else if (e.target === bpick) { agentDraft.backup_pick = bpick.value; agentDraft.backup_name = bpick.selectedOptions[0].textContent; backup(); } else if (e.target === pick) { agentDraft.pick = pick.value; agentDraft.pick_name = pick.selectedOptions[0].textContent; }
+    if (e.target === sel) { agentDraft.pick = ''; if (agentDraft.backup === sel.value) agentDraft.backup = agentDraft.backup_pick = ''; which(); } else if (e.target === bak) { agentDraft.backup = bak.value; agentDraft.backup_pick = ''; bpick.dataset.ai = ''; backup(); } else if (e.target === bpick) { agentDraft.backup_pick = bpick.value; agentDraft.backup_name = bpick.selectedOptions[0].textContent; backup(); } else if (e.target === pick) { agentDraft.pick = pick.value; agentDraft.pick_name = pick.selectedOptions[0].textContent; } show();
   };
-  const rows = el('div', 'rows'); 
-  if (agentsMade.length) { col.appendChild(el('h2', 'sub')).textContent = 'Your agents'; col.appendChild(rows); }
-  agentsMade.forEach((a) => {
-    const r = el('div', 'row', '<div class="grow"><div class="t"></div><div class="d"></div></div><div class="acts show"><button class="ghost" type="button">Edit</button><button class="ghost" type="button">Delete</button></div>');
-    r.querySelector('.t').textContent = a.name; r.querySelector('.d').textContent = `${a.role}  ·  ${a.model_label}${a.cloud.length ? `, sent to ${andList(a.cloud)}` : ''}`; r.querySelector('.d').title = a.role;
-    const [ed, del] = r.querySelectorAll('.acts button'), edit = () => { agentDraft = { id: a.id, name: a.name, role: a.role, model: a.model, pick: a.pick || '', pick_name: a.pick_name || '', backup: a.backup || '', backup_pick: a.backup_pick || '', backup_name: a.backup_name || '' }; fill(); form.elements.who.focus(); };
-    ed.onclick = r.querySelector('.grow').onclick = edit;
-    del.onclick = async () => { if (!confirm(`Delete ${a.name}? Chats it worked on stay.`)) return; const x = await post('/api/agents/remove', { id: a.id }); if (x.error) return toast(x.error); if (agentDraft.id === a.id) agentDraft = {}; showPage('agents'); };
-    rows.appendChild(r);
-  });
-  no.onclick = () => { agentDraft = {}; fill(); };
+  no.onclick = () => { agentDraft = {}; showPage('crew'); };
   form.onsubmit = async (e) => {
     e.preventDefault(); if (!models) return; err.hidden = true; go.disabled = true;
     const body = { id: agentDraft.id, name: form.elements.who.value, role: form.elements.role.value, model: sel.value, pick: agentDraft.pick || '', backup: bak.closest('[data-backup]').hidden ? '' : agentDraft.backup || '', backup_pick: agentDraft.backup_pick || '' };
     const r = (await agentOk(body.model)) && (!body.backup || body.backup === 'mac' || (await agentOk(body.backup))) ? await post('/api/agents/save', body) : { stay: true }; go.disabled = false;
     if (r.stay) return; if (r.error) { err.hidden = false; err.textContent = r.error; return; }
-    const isNew = !agentDraft.id; agentDraft = {}; document.activeElement.blur(); await crewLoad(); showPage('agents');
-    toast(isNew ? `${r.agent.name} is ready. Add it to a chat above the message box.` : `${r.agent.name} is saved.`);
+    const isNew = !agentDraft.id; agentDraft = {}; document.activeElement.blur(); await crewLoad(); showPage('crew');
+    toast(isNew ? `${r.agent.name} is ready. Pick it in a chat, above the message box, or in Agent Tasks.` : `${r.agent.name} is saved.`);
   };
   fill();
   getj('/api/models').then((d) => {
@@ -112,7 +126,7 @@ function pageAgents(col) {
     const group = (label, items) => { if (!items.length) return; const g = el('optgroup'); g.label = label; items.forEach(([id, text, off]) => { const o = el('option'); o.value = id; o.textContent = text; o.disabled = !!off; g.appendChild(o); }); sel.appendChild(g); };
     group('On this Mac', d.models.filter((m) => !m.locked && m.installed !== false).map((m) => [m.id, m.label]));
     group('Cloud, chats leave this Mac', [...d.cloud.agents.map((a) => [a.id, a.label + (a.state === 'ready' ? '' : a.state === 'account' ? ' (this account cannot use it)' : a.state === 'signin' ? ' (sign in first)' : a.state === 'old' ? ' (needs an update)' : ' (not on this Mac)')]), ['rank', 'Your ranking' + (d.cloud.ranked_ok ? '' : ' (set it up in the model menu)'), !d.cloud.ranked_ok]]);
-    sel.value = agentDraft.model || ''; if (sel.selectedIndex < 0) sel.value = ''; which();
+    sel.value = agentDraft.model || ''; if (sel.selectedIndex < 0) sel.value = ''; which(); show();
   });
 }
 crewLoad();

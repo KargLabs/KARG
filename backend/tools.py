@@ -12,7 +12,8 @@ SPECS = [
     ('read_file', 'Read a text file (numbered lines).', {'path': 'file path', 'start': 'first line, default 1'}, ['path']),
     ('search_doc', 'Find the parts of a long document (PDF, Word, Markdown, text) that answer a question, and read only those. '
      'Use instead of read_file for long documents', {'path': 'document path', 'query': 'what to look for'}, ['path']),
-    ('write_file', 'Create or overwrite a file.', {'path': 'file path', 'content': 'full file text'}, ['path', 'content']),
+    ('write_file', 'Create or overwrite a whole file in one call, however long; never split it into parts.',
+     {'path': 'file path', 'content': 'full file text', 'append': 'true adds to the end of the file instead'}, ['path', 'content']),
     ('edit_file', 'Replace one exact, unique piece of text in a file.', {'path': 'file path', 'old': 'exact text to find', 'new': 'replacement'}, ['path', 'old', 'new']),
     ('make_design', 'Make an image, graphic or website; call it first with only kind to get the form to fill in',
      {'kind': 'post, website, carousel, flyer, logo...', 'content': 'the words, in the form', 'name': 'short name', 'look': 'style or colors'}, ['kind']),
@@ -32,6 +33,10 @@ def spec_json():
             'type': 'object', 'properties': {k: {'type': 'string', 'description': v} for k, v in params.items()}, 'required': req}},
             separators=(',', ':')))
     return '\n'.join(out)
+
+
+def yes(v):
+    return str(v).strip().lower() in ('true', '1', 'yes')
 
 
 def clip(s, n=None):
@@ -144,16 +149,21 @@ class Tools:
         import fastread
         return (fastread.doc(self.path(path), query) if query else '') or docs.search(self.path(path), query, MAX_RESULT)
 
-    def t_write_file(self, path, content):
+    def t_write_file(self, path, content, append=''):
         p = self.path(path)
-        existed = os.path.exists(p)
+        existed = os.path.exists(p); more = existed and yes(append)
+        if not isinstance(content, str): content = json.dumps(content, indent=2, ensure_ascii=False)      # a .json file, given as JSON
+        if more:
+            with open(p, 'rb') as fh:
+                fh.seek(0, 2)
+                if fh.tell(): fh.seek(-1, 2); content = ('' if fh.read(1) == b'\n' or content.startswith('\n') else '\n') + content
         with self.keeping(os.path.realpath(p), 'write_file'):
             os.makedirs(os.path.dirname(p), exist_ok=True)
-            with open(p, 'w') as fh:
+            with open(p, 'a' if more else 'w') as fh:
                 fh.write(content)
         again = self.redraw(p)
         if again: return again
-        return f'{"overwrote" if existed else "created"} {p} ({len(content.splitlines())} lines)'
+        return f'{"added to" if more else "overwrote" if existed else "created"} {p} ({len(content.splitlines())} lines)' + self.page_note(p)
 
     def t_edit_file(self, path, old, new):
         p = self.path(path)
@@ -166,7 +176,17 @@ class Tools:
             with open(p, 'w') as fh:
                 fh.write(text.replace(old, new, 1))
         again = self.redraw(p, new)
-        return f'edited {p}. {again}' if again else f'edited {p}'
+        return f'edited {p}. {again}' if again else f'edited {p}' + self.page_note(p)
+
+    page_url = staticmethod(lambda p: None)             # the address at which the browser panel shows a saved page (set by the registry)
+
+    def page_note(self, p):
+        """what the model is told after it saved a web page"""
+        if not p.lower().endswith(('.html', '.htm')): return ''
+        with open(p, errors='replace') as fh: text = fh.read().lower()
+        if '<html' in text and '</html>' not in text: return '\nThe page is not finished: it has no </html>. Add the rest with write_file and append=true.'
+        url = self.page_url(p)
+        return f'\nKARG opens it for the person in the browser panel by itself when you finish, at {url} . Do not start a server or paste the code.' if url else ''
 
     # ---- websites and graphics (design.py) ----
     @contextlib.contextmanager

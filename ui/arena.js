@@ -1,33 +1,30 @@
-// The Arena: Agent Tasks as a picture. Each objective holds chats and tasks, and each of those shows its agents and how they are doing.
+// The Arena is the Agent Tasks page. On top the jobs, as squares: every objective, the tasks on a schedule, and chats with agents of their
+// own. Below, the picked job: its lead agent in the middle of a ring, the others around it. On the right, whatever is picked in it.
 // The backend (arena.py) works the states out from what happened in the chats; this only draws them.
 let arenaData = null, arenaTimer = 0, arenaMenu = null, arenaNaming = null;
-const arenaOn = () => localStorage.getItem('karg-arena') === '1';
+let arenaAt = null, arenaSel = null;                  // the job on screen: an objective's id, 'tasks', 'chats' or 'new'; what is picked in it: 'a:agent' or 'i:kind:id'
 const WORDS = { working: 'Working', loading: 'Getting ready', waiting: 'Waiting for you', next: 'Up next', done: 'Finished', failed: 'Failed', stopped: 'Stopped', idle: 'Not started' };
 const MARKS = { waiting: '<path d="M8 4.2v4.6M8 11.6v.2"/>', done: '<path d="M4.6 8.3l2.3 2.3 4.5-5"/>', failed: '<path d="M5.4 5.4l5.2 5.2M10.6 5.4l-5.2 5.2"/>', stopped: '<path d="M6 6h4v4H6z"/>' };
 
-// called by pageTasks once its header and form are there. True: the Arena is on, so the list is not drawn
-function arenaPage(col, head, form) {
-  const on = arenaOn(), seg = el('div', 'seg', '<button type="button">List</button><button type="button">Arena</button>'), side = el('div', 'seg-side'), add = head.querySelector('.btn');
-  seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'How to show your tasks');
-  [...seg.children].forEach((b, i) => { b.setAttribute('aria-pressed', String(on === !!i)); b.onclick = () => { if (on === !!i) return; localStorage.setItem('karg-arena', i ? '1' : '0'); showPage('tasks'); page.querySelectorAll('.seg button')[i].focus(); }; });
-  add.replaceWith(side); side.append(seg, add);
+function arenaPage(col, form) {                       // called by pageTasks with its form, which is shown when it is asked for
   if (lib.objectives && lib.objectives.length) {
     const l = el('label', '', 'Objective<select name="objective"><option value="">None</option></select>');
     lib.objectives.forEach((o) => { const x = el('option'); x.value = o.id; x.textContent = o.name; l.lastChild.appendChild(x); });
     form.querySelector('.inline').after(l);
   }
-  arenaNaming = null; arenaShut(); if (!on) return false;
-  col.classList.add('arena-col'); head.querySelector('.lede').textContent = 'Who is doing what, for each chat and task.';
-  const box = el('div', 'arena'); col.appendChild(box); if (arenaData) arenaDraw(box);
-  arenaLoad(box); clearInterval(arenaTimer);
-  arenaTimer = setInterval(() => { if (!box.isConnected) { clearInterval(arenaTimer); return; } if (!document.hidden && !arenaMenu && !arenaNaming) arenaLoad(box); }, 2000);
-  return true;
+  arenaNaming = null; arenaShut(); col.className = 'arena';
+  if (arenaData) arenaDraw(col); arenaLoad(col); clearInterval(arenaTimer);
+  arenaTimer = setInterval(() => { if (!col.isConnected) { clearInterval(arenaTimer); return; } if (!document.hidden && !arenaMenu && !arenaNaming) arenaLoad(col); }, 2000);
 }
 async function arenaLoad(box) {
   const d = await getj('/api/arena').catch(() => null); if (!d || !box.isConnected || arenaMenu || arenaNaming) return;
   if (box.firstChild && JSON.stringify(d) === JSON.stringify(arenaData)) return;
   arenaData = d; arenaDraw(box);
 }
+function arenaGo(at, sel) { arenaAt = at; arenaSel = sel || null; }
+function arenaTo(at, sel) { arenaGo(at, sel); arenaHideForm(); }
+function arenaShowForm(form) { const s = page.querySelector('.stagep'); if (!s) return; arenaShut(); form.classList.add('plainform'); s.replaceChildren(form); s.scrollTop = 0; arenaNaming = form; }
+function arenaHideForm() { arenaNaming = null; arenaShut(); const b = page.querySelector('.arena'); if (b && arenaData) arenaDraw(b); }
 async function arenaDo(what, body) {
   const r = await post('/api/arena/' + what, body); if (r.error) { toast(r.error); return null; }
   await arenaFresh(); return r;
@@ -40,50 +37,109 @@ function arenaForm(form, id, objective) {
   if (!s) return; s.value = objective || (id ? arenaOf('task', id) : ''); s.onchange = id ? null : start; if (!id && s.value) start();
 }
 async function arenaSaved(form, id) { const s = form.elements.objective; if (s && s.value !== arenaOf('task', id)) await post('/api/arena/put', { kind: 'task', id, objective: s.value || null }); }
+// how a job is doing, in a few words: for its square, and for Home
+function arenaLook(o) {
+  const g = o.goal, own = g && g.checks.length ? g.checks.map((c) => c.state === 'passed') : o.items.map((x) => x.state === 'done'), all = own.length, done = own.filter(Boolean).length;
+  const states = o.items.map((x) => x.state), part = all ? `${done} of ${all} done` : '';
+  const ask = (g && g.asks.length) || states.includes('waiting'), on = (g && g.live) || states.includes('working') || states.includes('loading');
+  const text = ask ? 'Waiting for you' : on ? ['Working', part].filter(Boolean).join(', ') : g && g.state === 'done' ? 'Done' : g && g.state === 'limit' ? 'Stopped at your limit' : g && g.state === 'working' ? 'Paused while you use KARG' : part || 'Nothing in it yet';
+  return { done, all, ask: !!ask, on: !!on, text };
+}
+const taskNext = (t) => t.every === 'hand' ? 'Only when you run it' : !t.on ? 'Paused' : t.next_run ? `Next ${new Date(t.next_run * 1000).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : t.when;
+function arenaJobs(d) {
+  const of = (kind) => d.loose.filter((x) => x.kind === kind), tasks = of('task'), chats = of('chat'), sum = (xs, idle) => { const s = xs.map((x) => x.state); return s.includes('waiting') ? { text: 'Waiting for you', ask: true } : s.includes('working') || s.includes('loading') ? { text: 'Working', on: true } : { text: idle }; };
+  return [...d.objectives.map((o) => ({ id: o.id, name: o.name, o, ...arenaLook(o) })),
+    ...(tasks.length ? [{ id: 'tasks', name: d.objectives.length ? 'Other tasks' : 'Your tasks', items: tasks, ...sum(tasks, plural(tasks.length, 'task')) }] : []),
+    ...(chats.length ? [{ id: 'chats', name: d.objectives.length ? 'Other chats' : 'Your chats', items: chats, ...sum(chats, plural(chats.length, 'chat')) }] : [])];
+}
 function arenaDraw(box) {
-  const had = document.activeElement && box.contains(document.activeElement) && document.activeElement.dataset.k; box.innerHTML = '';
-  const d = arenaData, all = [...d.objectives.flatMap((o) => o.items), ...d.loose];
-  const top = el('div', 'arena-top', '<p role="status"></p><button class="btn" type="button" data-k="new">New objective</button>'); box.appendChild(top);
-  const n = (s) => all.reduce((t, x) => t + x.agents.filter((a) => a.state === s).length, 0), asks = d.objectives.reduce((t, o) => t + (o.goal ? o.goal.asks.length : 0), 0), wait = n('waiting') + asks;
-  top.firstChild.textContent = asks ? `${plural(asks, 'question')} waiting for you` : wait ? `${plural(wait, 'agent')} waiting for you` : d.objectives.some((o) => o.goal && o.goal.live) ? 'KARG is working on a goal' : n('working') + n('loading') ? `${plural(n('working') + n('loading'), 'agent')} working` : 'No agent is working right now';
-  top.firstChild.className = wait ? 'wait' : '';
-  top.lastChild.onclick = () => { if (!box.querySelector('.obj-name')) { const f = arenaName('', async (name, ais) => { if (await arenaDo('objective', { name, ais })) toast('Objective made. Add chats and tasks to it.'); }, true); top.after(f); f.firstChild.focus(); } };
-  d.objectives.forEach((o) => box.appendChild(arenaObjective(o)));
-  if (d.loose.length) box.appendChild(arenaObjective({ id: null, name: d.objectives.length ? 'No objective' : 'Your chats and tasks', items: d.loose }));
-  if (!all.length && !d.objectives.length) box.appendChild(el('p', 'empty-page')).textContent = 'Nothing here yet. Make an objective, such as “Make a video game”, then add chats and tasks to it.';
-  if (had) { const b = [...box.querySelectorAll('[data-k]')].find((x) => x.dataset.k === had); if (b) b.focus(); }
+  const had = document.activeElement && box.contains(document.activeElement) && document.activeElement.dataset.k, tops = ['.stagep', '.det', '.jobs'].map((q) => { const x = box.querySelector(q); return x ? [q, x.scrollTop, x.scrollLeft] : null; }).filter(Boolean);
+  const jobs = arenaJobs(arenaData); let at = jobs.find((j) => j.id === arenaAt); if (!at && arenaAt !== 'new') { at = jobs.find((j) => j.ask) || jobs.find((j) => j.on) || jobs[0]; arenaGo(at ? at.id : 'new'); }
+  box.innerHTML = '<div class="jobs" role="group" aria-label="Jobs"></div><section class="stagep glass"></section><section class="det glass" aria-label="Details"></section>'; const [row, stage, det] = box.children;
+  jobs.forEach((j) => {
+    const b = row.appendChild(el('button', 'jobq glass' + (j.ask ? ' ask' : ''), '<strong></strong><span></span>')); b.type = 'button'; b.dataset.k = 'job:' + j.id; b.setAttribute('aria-pressed', String(j === at));
+    b.children[0].textContent = b.title = j.name; b.children[1].textContent = j.text; b.onclick = () => arenaTo(j.id);
+  });
+  const add = row.appendChild(el('button', 'jobq glass add', '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg><span>New</span>')); add.type = 'button'; add.dataset.k = 'job:new'; add.setAttribute('aria-pressed', String(!at)); add.onclick = () => arenaTo('new');
+  if (!at) arenaNewJob(stage); else if (at.o) arenaObjective(stage, at.o); else arenaGrid(stage, at);
+  det.hidden = !at; if (at) { if (at.o) arenaSide(det, at.o); else arenaItemSide(det, at.items.find((x) => arenaSel === `i:${x.kind}:${x.id}`) || at.items[0], { id: null }); }
+  box.classList.toggle('alone', !at); tops.forEach(([q, y, x]) => { const e = box.querySelector(q); if (e) { e.scrollTop = y; e.scrollLeft = x; } });
+  if (had) { const b = [...box.querySelectorAll('[data-k]')].find((x) => x.dataset.k === had); if (b) b.focus({ preventScroll: true }); }
+}
+const PLUS = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg>';
+function arenaNewJob(stage) {
+  stage.innerHTML = '<h1>What should your agents do?</h1><div class="two-ways"></div>'; const ways = stage.lastChild;
+  const way = (name, text, k, go) => { const b = ways.appendChild(el('button', 'bigq', '<strong></strong><span></span>')); b.type = 'button'; b.dataset.k = k; b.children[0].textContent = name; b.children[1].textContent = text; b.onclick = go; };
+  way('Finish something big', 'A game, a website, a report. Agents share the work and keep at it until it is done.', 'way:job', () => {
+    const f = arenaName('', async (name, ais) => { const r = await post('/api/arena/objective', { name, ais }); if (r.error) return toast(r.error); arenaGo(r.objective.id); arenaNaming = null; await arenaFresh(); const b = [...page.querySelectorAll('[data-k]')].find((x) => x.dataset.k === 'goal:' + r.objective.id); if (b) b.focus(); }, true);
+    ways.replaceWith(f); stage.firstChild.textContent = 'What should they finish?'; f.firstChild.focus();
+  });
+  way('Do a task', 'Once, or again every day or week. For example a news brief each morning.', 'way:task', () => arenaNewTask());
 }
 function arenaName(value, done, pick) {
   const f = el('form', 'obj-name', '<input maxlength="80" required aria-label="Name of the objective" placeholder="Make a video game" autocomplete="off"><button class="btn primary" type="submit">Save</button><button class="btn" type="button">Cancel</button>');
   arenaNaming = f; f.firstChild.value = value;
   f.onsubmit = (e) => { e.preventDefault(); const v = f.firstChild.value.trim(); if (v) done(v, ids); };
   let ids = []; if (pick) { const b = el('button', 'btn', 'Choose AIs'); b.type = 'button'; b.onclick = () => arenaPick(b, { kind: 'new', agents: ids.map((id) => ({ id })) }, (next, names) => { ids = next; b.textContent = names.length ? pickWords(names) : 'Choose AIs'; }); f.firstChild.after(b); }
-  const end = () => { arenaNaming = null; const b = page.querySelector('.arena'); if (b) arenaDraw(b); };
+  const end = arenaHideForm;
   f.lastChild.onclick = end; f.onkeydown = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(); } }; return f;
 }
-function arenaObjective(o) {
-  const s = el('section', 'obj' + (o.id ? '' : ' loose'), '<header><h2></h2><span class="count"></span></header><div class="floor"></div>'), [h, floor] = s.children, title = h.firstChild;
-  title.textContent = o.name; s.setAttribute('aria-label', o.name);
-  if (o.id) {
-    const done = o.items.filter((x) => x.state === 'done').length; h.querySelector('.count').textContent = o.items.length ? `${done} of ${o.items.length} finished` : '';
-    const more = el('button', 'ghost icon', DOTS); more.type = 'button'; more.dataset.k = 'more:' + o.id; more.setAttribute('aria-label', `Change ${o.name}`); h.appendChild(more);
-    more.onclick = () => arenaOpen(more, [
-      { text: 'Rename', go: () => { arenaShut(); const f = arenaName(o.name, (name) => arenaDo('objective', { id: o.id, name })); h.replaceWith(f); f.firstChild.focus(); f.firstChild.select(); } },
-      { text: 'Delete objective', go: () => { arenaShut(); if (confirm(`Delete the objective “${o.name}”? Its chats and tasks stay.${o.docs.length ? ' The documents you added here are removed; your originals stay where they are.' : ''}`)) arenaDo('remove', { id: o.id }); } }]);
+function arenaObjective(stage, o) {                   // the middle: what it is, the ring, and what waits for an answer
+  stage.innerHTML = '<header><div class="grow"><h1></h1><p class="d"></p></div><div class="acts"></div></header>'; const [h] = stage.children, acts = h.querySelector('.acts'), box = el('div', 'goalbox'), g = o.goal;
+  stage.setAttribute('aria-label', o.name); h.querySelector('h1').textContent = o.name; h.querySelector('.d').textContent = h.querySelector('.d').title = g ? g.goal : o.items.length ? `${plural(o.items.length, 'chat')} and tasks`.replace(/^1 chat and tasks$/, 'One chat or task') : 'Add chats and tasks, or let your agents work until it is done.';
+  goalActs(o, acts, box); acts.appendChild(arenaOutput(o));
+  const more = el('button', 'btn icon', DOTS); more.type = 'button'; more.dataset.k = 'more:' + o.id; more.setAttribute('aria-label', `Change ${o.name}`); acts.appendChild(more);
+  more.onclick = () => arenaOpen(more, [
+    { text: 'Rename', go: () => { arenaShut(); const f = arenaName(o.name, (name) => arenaDo('objective', { id: o.id, name })); h.replaceWith(f); f.firstChild.focus(); f.firstChild.select(); } },
+    { text: 'Delete objective', go: () => { arenaShut(); if (confirm(`Delete the objective “${o.name}”? Its chats and tasks stay.${o.docs.length ? ' The documents you added here are removed; your originals stay where they are.' : ''}`)) arenaDo('remove', { id: o.id }); } }]);
+  const asks = el('div', 'asks'); if (g) g.asks.forEach((a) => asks.appendChild(goalAsk({ ...a, goal: o.id }, g.ask)));
+  stage.append(box, arenaPicture(o), asks, arenaDocs(stage, o));
+}
+function arenaSide(det, o) {                          // the right: the picked agent, the picked chat or task, or the whole job
+  const n = arenaSel && arenaSel.startsWith('a:') && picNodes(o).find((a) => 'a:' + (a.id || a.name) === arenaSel), x = arenaSel && arenaSel.startsWith('i:') && o.items.find((i) => arenaSel === `i:${i.kind}:${i.id}`);
+  const back = () => { const b = det.appendChild(el('button', 'ghost back', '← The whole job')); b.type = 'button'; b.dataset.k = 'back'; b.onclick = () => arenaTo(o.id); };
+  if (x) { back(); arenaItemSide(det, x, o); return; }
+  if (n) {
+    back(); const h = det.appendChild(el('header', 'whohead s-' + n.state, `<span class="helm"><i></i></span><div><h2></h2><p class="d"></p></div>`)); h.querySelector('h2').textContent = n.name; h.querySelector('.d').textContent = n.ai || 'KARG';
+    const role = (o.ais.find((a) => a.id === n.id) || {}).role || (agentsMade.find((a) => a.id === n.id) || {}).role; if (role) det.appendChild(el('p')).textContent = role;
+    const mine = o.items.filter((i) => i.agents.some((a) => (a.id || a.name) === (n.id || n.name)));
+    if (n.goal) { const w = n.work[0], p = det.appendChild(el('p', 'nowdo', '<strong></strong><span></span>')); p.children[0].textContent = picWord(w.state); p.children[1].textContent = w.text; }
+    if (mine.length) det.appendChild(el('h3')).textContent = 'Works on'; mine.forEach((i) => det.appendChild(arenaRow(i, o)));
+    if (agentsMade.some((a) => a.id === n.id)) { const b = det.appendChild(el('button', 'btn', 'See your agents')); b.type = 'button'; b.dataset.k = 'crew'; b.onclick = () => showPage('crew'); }
+    return;
   }
-  if (o.id) floor.before(arenaWho(o), arenaPicture(o), goalPart(o), arenaOutput(o), arenaDocs(s, o));
-  o.items.forEach((x) => floor.appendChild(arenaCard(x, o)));
-  if (o.id) {
-    const add = el('button', 'lane add', '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg><span>Add a chat or task</span>'); add.type = 'button'; add.dataset.k = 'add:' + o.id; floor.appendChild(add);
-    add.onclick = () => arenaAdd(add, o);
-  }
-  return s;
+  goalSide(o, det); det.appendChild(arenaWho(o));
+  det.appendChild(el('h3')).textContent = 'Chats and tasks'; const list = det.appendChild(el('div', 'irows')); o.items.forEach((i) => list.appendChild(arenaRow(i, o)));
+  const add = list.appendChild(el('button', 'irow add', `${PLUS}<span>Add a chat or task</span>`)); add.type = 'button'; add.dataset.k = 'add:' + o.id; add.onclick = () => arenaAdd(add, o);
+}
+function arenaRow(x, o) {
+  const b = el('button', 'irow s-' + x.state, '<span class="t"></span><span class="d"></span>'); b.type = 'button'; b.dataset.k = `item:${x.kind}:${x.id}`; b.children[0].textContent = b.title = x.title; b.children[1].textContent = WORDS[x.state] + (x.agents.length ? `, ${x.agents.map((a) => a.name).join(', ')}` : '');
+  b.onclick = () => arenaTo(o.id || arenaAt, `i:${x.kind}:${x.id}`); return b;
+}
+function arenaItemSide(det, x, o) {                   // one chat or task: who is on it, and what can be done with it
+  if (!x) return; const t = x.kind === 'task' && lib.tasks.find((y) => y.id === x.id); det.appendChild(arenaCard(x, o)); if (!t) return;
+  if (t.every !== 'hand') { const r = det.appendChild(el('label', 'swrow', '<span class="grow"></span>')); r.firstChild.textContent = t.when; r.appendChild(sw(!!t.on, (on) => api('/api/lib/task/toggle', { id: t.id, on }), 'Task on')); }
+  det.appendChild(el('p', 'd')).textContent = [taskNext(t), t.allow || perm.level === 'full' && !/abliterated/.test(t.model || '') ? 'Runs commands without asking' : 'Asks before commands'].join('. ') + '.';
+  const acts = det.appendChild(el('div', 'pair')), btn = (text, go) => { const b = acts.appendChild(el('button', 'btn', text)); b.type = 'button'; b.dataset.k = `${text}:${t.id}`; b.onclick = go; };
+  btn('Edit', () => arenaEdit(t.id)); btn('Delete', () => { if (confirm(`Delete the task “${t.name}”? Chats it already made stay.`)) { arenaSel = null; api('/api/lib/task/remove', { id: t.id }); } });
+  const runs = lib.chats.filter((c) => c.task === t.id).slice(0, 8); if (!runs.length) return;
+  det.appendChild(el('h3')).textContent = 'Past runs'; const list = det.appendChild(el('div', 'irows'));
+  runs.forEach((c) => { const b = list.appendChild(el('button', 'irow', '<span class="t"></span>')); b.type = 'button'; b.dataset.k = 'run:' + c.id; b.firstChild.textContent = ago(c.updated); b.title = c.title; b.onclick = () => openChat(c.id); });
+}
+function arenaGrid(stage, j) {                        // tasks or chats that belong to no objective
+  stage.innerHTML = '<header><div class="grow"><h1></h1><p class="d"></p></div></header><div class="taskq"></div>'; stage.setAttribute('aria-label', j.name); stage.querySelector('h1').textContent = j.name;
+  stage.querySelector('.d').textContent = j.id === 'tasks' ? 'They run while KARG is open and the Mac is awake, one at a time.' : 'Chats you picked agents for.';
+  const now = j.items.find((x) => arenaSel === `i:${x.kind}:${x.id}`) || j.items[0];
+  j.items.forEach((x) => {
+    const t = lib.tasks.find((y) => y.id === x.id), b = stage.lastChild.appendChild(el('button', 'bigq s-' + x.state, '<span class="helm"><i></i></span><strong></strong><span></span>')); b.type = 'button'; b.dataset.k = `item:${x.kind}:${x.id}`; b.setAttribute('aria-pressed', String(x === now));
+    b.children[1].textContent = b.title = x.title; b.children[2].textContent = ['waiting', 'working', 'loading', 'failed'].includes(x.state) || !t ? WORDS[x.state] : taskNext(t); b.onclick = () => arenaTo(j.id, `i:${x.kind}:${x.id}`);
+  });
 }
 // its output chat: one chat with the folder, documents and agents of the objective, where the results of the others come together
 function arenaOutput(o) {
-  const b = el('button', 'out s-' + o.output.state, '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 4.5h13v9h-7l-3.5 3v-3H3.5z"/></svg><span class="txt"><span class="t">Output chat</span><span class="d"></span></span><span class="new"></span>'), x = o.output; b.type = 'button'; b.dataset.k = 'output:' + o.id;
-  b.querySelector('.d').textContent = x.state !== 'idle' ? WORDS[x.state] : x.last ? `${plural(x.results, 'result')}. Latest: ${x.last.title}${x.last.who ? `, by ${x.last.who}` : ''}` : 'Results from the chats and tasks below come together here.';
-  const n = b.querySelector('.new'); n.textContent = x.new ? `${x.new} new` : ''; n.hidden = !x.new;
+  const x = o.output, b = el('button', 'btn results' + (x.new || o.goal && o.goal.state === 'done' ? ' primary' : ''), 'Results<b></b>'); b.type = 'button'; b.dataset.k = 'output:' + o.id;
+  b.title = x.state !== 'idle' ? WORDS[x.state] : x.last ? `${plural(x.results, 'result')}. Latest: ${x.last.title}${x.last.who ? `, by ${x.last.who}` : ''}` : 'What the chats and tasks make comes together here.';
+  const n = b.querySelector('b'); n.textContent = x.new ? `${x.new} new` : ''; n.hidden = !x.new;
   b.onclick = async () => {
     if (busy && !goalBusy && x.chat !== curChat.id) { toast('Wait for KARG to finish this reply first.'); return; }
     if (phase !== 'ready') { toast('KARG is still starting. Try again in a moment.'); return; }
@@ -111,7 +167,7 @@ function arenaDocs(s, o) {
   if (o.docs.length > SHOW) row.appendChild(el('span', 'more')).textContent = `and ${o.docs.length - SHOW} more`;
   const add = el('button', 'btn small', 'Add documents'), file = el('input'); add.type = 'button'; add.dataset.k = 'docs:' + o.id; file.type = 'file'; file.multiple = true; file.hidden = true; add.onclick = () => file.click(); file.onchange = () => arenaSend(o, file.files); row.append(add, file);
   if (native && o.docs.length) { const f = el('button', 'ghost', 'Show folder'); f.type = 'button'; f.dataset.k = 'folder:' + o.id; f.onclick = async () => { const r = await post('/api/arena/folder', { id: o.id }); if (r.path) native.postMessage({ action: 'revealFile', path: r.path }); }; row.appendChild(f); }
-  note.textContent = o.docs.length ? 'Every agent here can open these when it needs to. A cloud agent sends what it opens to its company. Agents get read-only copies and save their own work in the folder of the chat or task.' : 'Drop files here for every agent in this objective. A cloud agent sends what it opens to its company.';
+  note.textContent = o.docs.length ? 'Every agent here can open these. A cloud agent sends what it opens to its company.' : 'Drop files here for every agent on this job. A cloud agent sends what it opens to its company.';
   const has = (e) => [...(e.dataTransfer ? e.dataTransfer.types : [])].includes('Files');
   s.ondragover = s.ondragenter = (e) => { if (has(e)) { e.preventDefault(); e.stopPropagation(); s.classList.add('over'); } };
   s.ondragleave = (e) => { if (!s.contains(e.relatedTarget)) s.classList.remove('over'); };
@@ -179,7 +235,7 @@ function arenaMoves(x, o) {
   return [...(x.chat ? [{ text: 'Open the chat', go: () => { arenaShut(); openChat(x.chat); } }] : []), ...(x.kind === 'task' ? [{ text: 'Edit task', go: () => { arenaShut(); arenaEdit(x.id); } }] : []),
     ...(to.length ? [{ group: 'Move to' }, ...to.map((y) => ({ text: y.name, go: put(y.id) }))] : []), ...(o.id ? [{ text: 'Take out of this objective', go: put(null) }] : [])];
 }
-let arenaEdit = () => {}, arenaNewTask = () => {};      // set by pageTasks: they open its form
+let arenaEdit = () => {}, arenaNewTask = () => {};    // set by pageTasks: they open its form
 function arenaAdd(by, o) {
   const free = arenaData.loose.map((x) => `${x.kind}:${x.id}`), put = (kind, id) => () => arenaDo('put', { kind, id, objective: o.id });
   const tasks = lib.tasks.filter((t) => !arenaOf('task', t.id) || free.includes('task:' + t.id)), chats = lib.chats.filter((c) => !c.task && !arenaOf('chat', c.id) && !(lib.objectives || []).some((y) => y.output === c.id)).slice(0, 12);
@@ -225,5 +281,5 @@ async function arenaPick(by, x, keep) {
 function arenaWho(o) {
   const d = el('div', 'who-row', '<span class="lab">Who works on this</span><button type="button" class="btn small"></button><span class="hint"></span>'), b = d.children[1], n = o.ais.map((a) => a.name);
   b.textContent = n.length ? pickWords(n) : 'Choose AIs'; b.title = o.ais.map((a) => `${a.name}: ${a.ai}`).join('\n'); b.dataset.k = `pick:objective:${o.id}`; b.setAttribute('aria-label', n.length ? `Who works on ${o.name}: ${n.join(', then ')}. Change` : `Choose who works on ${o.name}`);
-  d.children[2].textContent = n.length ? 'New chats and tasks here start with this.' : 'Any AI or agent. Without a choice, each chat and task uses its own.'; b.onclick = () => arenaPick(b, { kind: 'objective', id: o.id, agents: o.ais, items: o.items }); return d;
+  d.children[2].textContent = n.length ? 'New chats and tasks here start with this.' : 'Without a choice, each chat and task uses its own.'; b.onclick = () => arenaPick(b, { kind: 'objective', id: o.id, agents: o.ais, items: o.items }); return d;
 }

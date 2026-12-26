@@ -7,7 +7,10 @@ import os, re, time, json, hashlib, threading, datetime
 
 RESERVE = 900              # room kept free for the model's next reply
 MAX_NEW = 1400             # longest single reply (a written file counts)
-import calls, handoff, longjob, safety
+LONG_NEW, LONG_CALL = 4096, 9000      # the same in a long-context chat: an answer, and a tool call (a whole web page or program)
+MAX_PARTS = 8              # how often one step or answer that hit the limit may go on where it stopped
+import calls, handoff, longjob, permissions, safety
+from tools import yes
 from guard import Guard
 LONG_READ = 4096          # a message longer than this is not read early, while the person still types
 STOPPED = 'Stopped before KARG finished reading, so it didn\'t take in your last message.'
@@ -28,8 +31,11 @@ JSON_FORMAT = ('To call a tool, reply with ONLY a call in this JSON format, noth
                'Use the real tool name and its own argument names from the list above.\n')
 
 
+MAKE = ('Code, a web page, a game or an app is different: save it with write_file as one whole file, and do not paste it in the reply. ')
+
+
 BROWSER = ('browser_navigate opens a page in KARG\'s in-app browser, a panel beside this chat that the person sees. When they ask to open, show or bring up '
-           'a page, site or login, call it with the full https address. Never say you have no browser.\n')
+           'a page, site or login, call it with the full https address. Never say you have no browser. To write on a page call browser_type once with all of the text, never key by key.\n')
 
 
 DESIGN = 'For an image, website, post, flyer, logo or any graphic call make_design (kind=brand saves their colors and logo); no HTML unless they ask for code. It draws only words, shapes and colors. For a photo, cartoon or drawing of something, say you can\'t and offer a post with words. A logo is letters and shapes: make it, and say so if they wanted a symbol.\n'
@@ -54,7 +60,7 @@ def intro(workspace, reg):
             'continue. Each step costs time, so use as few as you can: call a tool straight away without saying what you will '
             'do first; for simple questions (weather, time, math, conversions, quick facts) call quick once and answer from it; for other facts answer from the web_search results when they hold the '
             'answer, and open at most one page; if a page has no useful text, try a different source instead of the same site '
-            'again. Keep answers short and plain: put the answer or conclusion in the first sentence, then add detail only if it helps. For a long document (a press release, report or essay) write the text in your reply and ask if the person wants it saved; call write_file for long text only when they ask to save it. Paths are relative to the workspace folder unless absolute.\n'
+            'again. Keep answers short and plain: put the answer or conclusion in the first sentence, then add detail only if it helps. For a long document (a press release, report or essay) write the text in your reply and ask if the person wants it saved; call write_file for long text only when they ask to save it. ' + (MAKE if reg.find('write_file') else '') + 'Paths are relative to the workspace folder unless absolute.\n'
             + (DESIGN if reg.find('make_design') else '') + (BROWSER if reg.find('browser_navigate') else '') + (f'Workspace: {workspace}\n\n' if workspace else '\n'))
 
 
@@ -108,6 +114,8 @@ class Base:
         self.prepare = lambda item: (item['text'], None)    # the server's: shows the message, reads its attachments; returns (text, page)
         self.design = ['', 0]                               # a design whose words the model is about to write: [kind, messages left]
         self.handoff = None; self.note = None               # the start note: a function of the folder (handoff.py), and this chat's own
+        self.draft = None; self.parts = 0                   # a file whose write_file call was cut off, kept until the rest comes (cut_off)
+        self.page = None                                    # the web page saved last in this message, shown when KARG is done
         self.guard = Guard()                                # no repeated calls, a cap on calls, GitHub search only for GitHub (guard.py)
 
     def ask_approval(self, cid, name, args, again=False):
@@ -120,6 +128,10 @@ class Base:
         job = None if strict else self.reg.job
         if longjob.allows(job, name, args, why):
             return True
+        own = entry.get('name') or name
+        if not why and own != 'run' and self.reg.level == 'free' and not strict:
+            hint = 'This can make your Mac run something by itself, so it counts as the terminal.' if own in permissions.CHANGES else 'This tool can run commands, so it counts as the terminal.'
+        else: hint = ''
         if (self.reg.job or {}).get('goal'):                 # a goal goes on without the answer, for every model
             ok = longjob.park(self.reg.job, self.emit, name, args, why or (self.reg.strict_why(entry, args) if strict and entry else ''), self.reg.preview(name, args), self.reg.job.get('who') or 'KARG')
             self.reg.builtin.online = ok and name == 'run'; return ok
@@ -131,10 +143,14 @@ class Base:
             ask.update(strict=True, why=self.reg.strict_why(e, args) if e else '')
         elif why:
             ask.update(once=True, why=why)               # sending is allowed one time at a time
+        elif hint:
+            ask.update(why=hint)
         self.emit(ask)
         while not ev.wait(0.25):
             if self.stop.is_set():
                 return False
+            if self.reg.goes(own, args):                 # the person chose a level that covers this step while the question was open
+                self.approvals[cid][1] = True; self.emit({'type': 'level_answer', 'id': cid}); break
             if late and time.time() - t0 > late:
                 self.approvals.pop(cid, None); self.emit({'type': 'notice', 'text': longjob.skipped()}); return False
         ok = self.approvals.pop(cid)[1]
@@ -175,15 +191,17 @@ class Base:
             result = 'error: could not read the tool call. Use the exact format.'
             self.emit({'type': 'tool_result', 'id': cid, 'ok': False, 'text': result}); return result
         args = self.reg.fix_keys(name, args)             # the engine sometimes capitalises argument names (URL, QUERY)
-        g = self.guard
+        g = self.guard; args = self.whole(name, args)
         name, args = g.steer(name, args, (self.reg.find(name) or {}).get('server'))
         held = g.before(name, args)
         if held is not None:
             return held                                  # a repeat or one call too many: not run, and no card shown
-        self.emit({'type': 'tool', 'id': cid, 'name': name, 'args': args})
+        self.parts = 0; self.emit({'type': 'tool', 'id': cid, 'name': name, 'args': args})
         self.reg.builtin.online = False
         again = name == 'run' and str(args.get('command')).strip() in getattr(self, 'already', ())      # it ran before a hand-over: never twice without a yes
-        if (self.reg.needs_approval(name, args) or again) and not self.ask_approval(cid, name, args, again):
+        go = self.reg.goes((self.reg.find(name) or {}).get('name') or name, args)
+        self.reg.builtin.online = go and name == 'run'   # Full access: commands have the internet, as after a yes
+        if (self.reg.needs_approval(name, args) or again and not go) and not self.ask_approval(cid, name, args, again):
             later = (self.reg.job or {}).get('goal'); self.emit({'type': 'tool_result', 'id': cid, 'ok': False, 'text': longjob.PARKED if later else 'Denied'})
             if later: return longjob.LATER
             if longjob.hold(self.reg.job): return 'This step was not allowed. Do not try it again. Go on with the rest of the task without it, and say at the end what was left out.'
@@ -195,7 +213,8 @@ class Base:
             self.design = [args.get('kind', ''), 2] if result.startswith(('Nothing is made yet', 'Nothing is saved yet', 'error: content must')) else ['', 0]
         ev = {'type': 'tool_result', 'id': cid, 'ok': ok, 'text': result[:1500]}
         if ok and name in ('write_file', 'edit_file') and isinstance(args.get('path'), str):
-            fp = os.path.expanduser(args['path'].strip()); ev['file'] = os.path.normpath(fp if os.path.isabs(fp) else os.path.join(self.workspace, fp))
+            ev['file'] = self.where(args['path'])
+            if self.reg.page_url(ev['file']): self.page = ev['file']
         b = self.reg.builtin
         if ok and getattr(b, 'made', None):                                # a design: its first page or picture is what the card opens
             ev['files'] = b.made; ev['file'] = b.made[0]; ev['preview'] = b.picture; ev['check'] = b.check
@@ -205,6 +224,48 @@ class Base:
             ev['undo_note'] = b.undo_note
         self.emit(ev)
         return g.after(name, args, result, ok)
+
+    def where(self, path):
+        fp = os.path.expanduser(path.strip()); return os.path.normpath(fp if os.path.isabs(fp) else os.path.join(self.workspace, fp))
+
+    # ---- a tool call that hit the length limit ----
+    def cut_off(self, name, args, limit=True):
+        """the reply ended in the middle of a tool call, so nothing ran. A file keeps what was written so far, in memory, and the model is asked
+        for the rest only; the file itself is saved once, whole. Returns what to tell the model, or None when it is not getting anywhere.
+        limit: it ran out of room, rather than writing a call KARG can't read"""
+        self.parts += 1; args = self.reg.fix_keys(name, args or {}); path, text = args.get('path'), args.get('content')
+        if limit and name == 'write_file' and isinstance(path, str) and path.strip() and isinstance(text, str) and text.strip() and self.parts <= MAX_PARTS:
+            end = text.rfind('\n') + 1
+            if end and len(text) - end < 400: text = text[:end]        # whole lines, so the rest starts on a new one
+            d = self.whole(name, {**args, 'content': text}); first = self.draft is None
+            self.draft = {'path': self.where(path), 'text': d['content'], 'append': yes(d.get('append'))}
+            if first: self.emit({'type': 'notice', 'text': 'This file is long, so KARG is writing it in more than one go.'})
+            last = self.draft['text'].rstrip('\n').rsplit('\n', 1)[-1][-200:]
+            return (f'Your reply reached its length limit inside this write_file call. KARG kept the first {len(self.draft["text"])} characters; the file is not saved yet. '
+                    f'Now call write_file once more with path={path}, append=true and as content ONLY what comes after this last line that was kept:\n{last}\n'
+                    'Do not start again, do not repeat what was kept and do not make another file. KARG joins the two and saves the file whole.')
+        if self.parts > (MAX_PARTS if self.draft else 1):
+            return None
+        self.emit({'type': 'notice', 'text': 'That step got cut off, so KARG is trying again.'})
+        return ('error: your last tool call was cut off or malformed, so nothing ran. Do not send the same call again. To save code or a page, call write_file with path first, then '
+                'content: if it is too long, KARG keeps what arrived and asks for the rest. If you were writing a long document, write it in your reply instead and ask whether to save it.')
+
+    def whole(self, name, args):
+        """a write_file call that goes on with a file that was cut off: its content becomes the whole file"""
+        d = self.draft
+        if not d or name != 'write_file' or not isinstance(args.get('path'), str) or self.where(args['path']) != d['path']:
+            return args
+        self.draft = None; a, b = d['text'], args.get('content'); b = b if isinstance(b, str) else ''
+        if not yes(args.get('append')) and b.lstrip()[:30] == a.lstrip()[:30]:
+            return args                                                # it started again from the top
+        n = next((k for k in range(min(len(a), len(b), 3000), 11, -1) if a.endswith(b[:k]) and len(b[:k].strip()) > 7), 0)       # lines it wrote twice
+        return {**{k: v for k, v in args.items() if k != 'append'}, 'content': a + b[n:], **({'append': 'true'} if d['append'] else {})}
+
+    def finish(self):
+        """the message is done: say so when a file never got its end, and show the web page that was made"""
+        d, self.draft = self.draft, None; page, self.page = self.page, None; self.parts = 0
+        if d: self.emit({'type': 'notice', 'text': f'{os.path.basename(d["path"])} was not finished, so KARG did not save it. Send "continue" to try again.'})
+        if page and not self.stop.is_set(): self.reg.show_page(page)
 
     WORDS = re.compile(r'\s*(?:```\w*\s*\n)?\s*(?:name\s*:|#{1,3}\s+\S|(?:headline|title)\s*:|\*\*slide 1)', re.I)
 
@@ -307,15 +368,15 @@ class Base:
                     if y is None:                             # Stop, maybe while KARG was still getting ready for this message
                         self.emit({'type': 'notice', 'text': STOPPED})
                     else:
-                        self._steps(y)
+                        self._steps(y); self.finish()
                     if self.gate and self.gate.finish(self.judge) == 'block':
                         self.forget_reply()
                 except Exception as e:
                     if self.gate:
                         self.gate.finish(lambda: 'unchecked')
-                    self.emit({'type': 'error', 'text': str(e)})
+                    self.emit({'type': 'error', 'text': str(e)}); self.draft = self.page = None; self.parts = 0
                     try:
-                        self.new_chat()
+                        self.after_error()
                     except Exception:
                         pass
                 finally:
@@ -323,6 +384,9 @@ class Base:
                     self._ctx()
                     self.emit({'type': 'done'})
                 items = self.inbox.all()
+
+    def after_error(self):
+        self.new_chat()                                      # the engine's memory may not match the chat any more
 
     def _log(self, name, args, result):
         with open(self.log_path, 'a') as fh:
@@ -496,7 +560,12 @@ class Agent(Base):
     def reserve(self):
         """room kept free after everything read so far: for the next reply and, in a long-context chat, also for the summary that
         makes room again (a reply that ran to the very end would leave none, and the chat would be lost)"""
-        return max(self.max_tokens or 0, MAX_NEW * 3) + 2000 if CTX > 8192 else RESERVE
+        return self.limits()[1] + 2000 if CTX > 8192 else RESERVE
+
+    def limits(self):
+        """the longest answer and the longest tool call, in tokens. The preset's number is a floor in a long-context chat: at 1,024 a web page stopped half way"""
+        n = self.max_tokens or MAX_NEW
+        return (max(n, LONG_NEW), max(n, LONG_CALL)) if CTX > 32768 else (n, max(n, MAX_NEW * 3))
 
     def _render(self, turns):
         out = []
@@ -635,6 +704,8 @@ class Agent(Base):
         if not summary:
             return self._compact(6000)
         pending = self.turns[-1]
+        if pending[0] == 'tool' and (asked := next((t for k, t in reversed(self.turns) if k == 'user'), '')):      # in the middle of a task: keep the person's own words
+            summary += '\nThe person\'s latest message: ' + asked[:2000]
         self.turns = [('user', f'(Summary of our earlier conversation)\n{summary}'), ('assistant', 'Got it, continuing from the summary.'), pending]
         self.turns = self.placed(self.turns)
         self.m.restore(0)
@@ -650,7 +721,7 @@ class Agent(Base):
         start = 0
         stream = self.m.decode_stream() if hasattr(self.m, 'decode_stream') else None
         stopped = False; thinking = self.think; full = ''
-        cap = self.max_tokens or MAX_NEW
+        cap, call_cap = self.limits(); self._cut = False
         self.emit({'type': 'status', 'state': 'thinking' if thinking else 'writing'})
         while True:
             if y in self.m.stops:
@@ -682,8 +753,8 @@ class Agent(Base):
             if cs is not None and len(ids) % 6 == 0:          # show the step taking shape while it is written
                 nm, arg = calls.progress(text, cs)
                 self.emit({'type': 'tool_progress', 'name': nm, 'arg': arg, 'chars': len(text) - cs})
-            limit = cap                                          # thinking counts toward it; a tool call may run longer
-            done = CLOSE in text or len(ids) >= (max(limit, MAX_NEW * 3) if cs is not None else limit) or self.m.pos + 8 >= CTX
+            self._cut = len(ids) >= (call_cap if cs is not None else cap) or self.m.pos + 8 >= CTX      # thinking counts toward it; a tool call may run longer
+            done = CLOSE in text or self._cut
             if cs is not None and not done and text.rstrip()[-1:] in '}]`' and (c := calls.extract(text)) and not c.get('broken'):
                 done = True                                      # a call written without closing tags is complete as soon as it parses
             if self.stop.is_set():
@@ -724,7 +795,6 @@ class Agent(Base):
 
     def _steps(self, y):
         """the reply, one tool step at a time. y: the model's first token"""
-        nudged = False
         for step in range(MAX_STEPS):
             text, stopped = self._generate(y)
             self.turns.append(('assistant', text))
@@ -738,13 +808,15 @@ class Agent(Base):
                 rest = text[getattr(self, '_shown', 0):]          # text that was held back in case it was a call, but was not
                 if rest.strip():
                     self.emit({'type': 'text', 'delta': rest})
+                if self._cut and text.strip():
+                    self.emit({'type': 'notice', 'text': 'This answer reached its length limit. Send "continue" for the rest.'})
                 return
             if call.get('broken'):
-                if nudged:
+                told = self.cut_off(call['name'], call.get('args'), self._cut)
+                if told is None:
                     self.emit({'type': 'notice', 'text': "KARG couldn't finish that step. Try again, or ask for a shorter version."}); return
-                nudged = True
-                self.emit({'type': 'notice', 'text': 'That step got cut off, so KARG is trying again.'})
-                y = self._feed('tool', 'error: your last tool call was cut off or malformed, so nothing ran. If you were writing a long document, write it in your reply instead and ask whether to save it. Otherwise call the tool again in the tool format.')
+                y = self._feed('tool', told)
+                if y is None: return
                 continue
             name, args = call['name'], call['args']
             result = self.tool_step(name, args)

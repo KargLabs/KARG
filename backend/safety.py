@@ -120,8 +120,11 @@ def sandboxed(command, ws):
     return [SANDBOX, '-p', profile(ws, tmp), '/bin/zsh', '-fc', command], env, tmp
 
 
+# a command that runs without asking can't give itself more: KARG's settings (the permission level) and its list of allowed tools stay as they are
+OWN = [os.path.realpath(SUPPORT)] + [os.path.join(os.path.realpath(SUPPORT), f) for f in ('settings.json', 'settings.json.tmp', 'tools.json')]
 OFFLINE = '\n'.join([
     '(version 1)', '(allow default)',
+    '(deny file-write* ' + ' '.join(f'(literal {_q(p)})' for p in OWN) + ')',
     # not network* with "local ip": that also matches outgoing connections, to anywhere
     '(deny network*)', '(allow network-bind network-inbound (local ip "localhost:*"))', '(allow network-outbound (remote ip "localhost:*"))',
     '(deny appleevent-send)', '(deny job-creation)',

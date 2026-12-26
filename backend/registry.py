@@ -10,7 +10,7 @@ from other apps can be pasted in as they are.
 The system prompt lists tools in a compact one-line form instead of full JSON schemas: the local engine reads ~20
 tokens a second, so a big tool list would cost minutes at the start of every chat."""
 import os, re, json, threading, uuid
-import browserview, handoff, mcp, outbound, safety, tools as builtin_tools
+import browserview, handoff, mcp, outbound, permissions, preview, safety, tools as builtin_tools
 from tools import Tools, SPECS, clip
 from skills import Skills
 
@@ -153,6 +153,8 @@ def page_view(text, cap=1800, landmarks=True):
             para, para_ind = ([name] if name else []), ind; continue
         if role in CONTROL_ROLES and ref:
             label = name or val
+            if not label and role in ('textbox', 'searchbox', 'combobox'):       # a code editor often has no name; left out, a model can't write in it
+                out.append(f'[{ref.group(1)}] {role} (no name)')
             if label and not re.fullmatch(r'\[\d+\]', label):
                 out.append(f'[{ref.group(1)}] {role} "{label[:80]}"' + (f' = {val[:60]}' if val and name and role in ('textbox', 'combobox', 'searchbox') else ''))
         elif role == 'heading' and (name or val):
@@ -231,12 +233,54 @@ def coerce(schema, args):
     return out
 
 
+# how the browser's writing tools are described to every model. The Browser tool's own browser_type needs a field's [ref], which a code editor often
+# does not have, so models fell back to pressing one letter at a time
+TYPE = {'desc': 'Write a whole text at once into a field or code editor, however long.',
+        'schema': {'type': 'object', 'required': ['text'], 'properties': {
+            'text': {'type': 'string', 'description': 'all of the text'}, 'target': {'type': 'string', 'description': '[ref] of the field; leave out to write at the cursor'},
+            'replace': {'type': 'boolean', 'description': 'true clears what is there first; always so with a target, unless false'}, 'submit': {'type': 'boolean', 'description': 'true presses Enter after'}}}}
+PRESS = 'Press one shortcut key, like Enter or Escape; to write text use browser_type.'
+SPELL = 3               # this many different letters pressed one by one is writing
+
+# KARG's own code for browser_type, run by the Browser tool. An editor gets the text as a paste, which it takes as it is; typed text would get
+# the editor's own brackets and indents added to it
+WRITE = r"""async (page) => {
+  const a = __ARGS__, seen = (e) => {
+    while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement;
+    if (!e || e === document.body || e.tagName === 'IFRAME' || e.tagName === 'FRAME') return null;
+    const code = !!(e.closest && e.closest('.monaco-editor, .CodeMirror, .cm-editor, .ace_editor'));
+    return { code, plain: !code && (e.tagName === 'TEXTAREA' || e.tagName === 'INPUT'), can: e.isContentEditable || e.tagName === 'TEXTAREA' || (e.tagName === 'INPUT' && !/^(button|submit|checkbox|radio|file|image|reset|range|color)$/.test(e.type)) };
+  };
+  let replace = a.replace;
+  if (a.target) {
+    const t = page.locator(/^(f\d+)?e\d+$/.test(a.target) ? 'aria-ref=' + a.target : a.target);
+    if (replace === null) replace = true;
+    const inside = await t.evaluate((e) => { const f = e.matches('input, textarea, [contenteditable]') ? e : e.querySelector('textarea, [contenteditable="true"], input'); if (f) f.focus(); return !!f; }, null, { timeout: 5000 });
+    if (!inside) await t.click({ timeout: 5000 });
+  }
+  let frame = null, at = null;
+  for (const f of page.frames()) { const s = await f.evaluate('(' + seen + ')(document.activeElement)').catch(() => null); if (s && s.can) { frame = f; at = s; if (f !== page.mainFrame()) break; } }
+  if (!at) return { karg: 'none' };
+  if (replace) { await page.keyboard.press('ControlOrMeta+a'); if (!a.text) await page.keyboard.press('Backspace'); }
+  let taken = false;
+  if (!at.plain && a.text) taken = await frame.evaluate((text) => {
+    let e = document.activeElement; while (e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement;
+    const d = new DataTransfer(); d.setData('text/plain', text);
+    return !e.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true, composed: true }));
+  }, a.text);
+  if (!taken && a.text) await page.keyboard.insertText(a.text);
+  if (a.submit) await page.keyboard.press('Enter');
+  return { karg: 'ok', code: at.code };
+}"""
+
+
 class Registry:
     def __init__(self, workspace, log, emit=lambda e: None):
-        self.builtin = Tools(workspace, log); self.builtin.web_on = lambda: self.find("web_search") is not None; self.log = log; self.emit = emit
+        self.builtin = Tools(workspace, log); self.builtin.web_on = lambda: self.find("web_search") is not None; self.builtin.page_url = self.page_url; self.log = log; self.emit = emit
         self.skills = Skills(); self.servers = {}; self.status = {}; self.lock = threading.RLock()
         self.cfg = {'servers': {}, 'always': [], 'tools_off': [], 'strict_on': [], 'strict_off': []}
         self.strict = False                             # Abliterated mode: see safety.py
+        self.level = 'ask'                              # how much goes ahead without asking (permissions.py); set by the server from the person's choice
         self.job = None; self.keep_on = False           # a long task (longjob.py), and whether a model at its step limit is told to go on
         self.trace_ok = True; self.in_task = False      # the person's history from other AI tools: only for the owner's own models (handoff.allowed), never in agent tasks
         self.out = outbound.Outbound()                  # asks before private data leaves the Mac
@@ -355,6 +399,28 @@ class Registry:
         if r.startswith('error') and not browserview.state()['open']:
             raise RuntimeError('The browser could not open that page. ' + r[7:200])
 
+    def page_url(self, path):
+        """the address of a web page the model saved, or None when KARG can't show it by itself"""
+        if self.strict or self.in_task or self.job:         # Abliterated: a page it wrote could send out what it read; a task has nobody watching
+            return None
+        with self.lock:
+            on = any(browserview.in_panel(self.cfg['servers'].get(n, {})) for n in self.servers)
+        try:
+            return preview.address(path, self.builtin.workspace) if on else None
+        except OSError:
+            return None
+
+    def show_page(self, path):
+        """KARG is done and made a web page: show it in the panel. A page the person has open there stays, in its own tab."""
+        try:
+            url = self.page_url(path); text = open(path, errors='replace').read() if url else ''
+            if not url or self.out.any and self.out.found(text): return       # it holds something private, and a page can send things out
+            s = next(v for n, v in list(self.servers.items()) if browserview.in_panel(self.cfg['servers'].get(n, {})))
+            now = browserview.state(); mine = not now['open'] or now['url'] in ('', 'about:blank') or re.match(r'http://(127\.0\.0\.1|localhost)[:/]', now['url'])
+            browserview.show(); s.call('browser_navigate', {'url': url}) if mine else s.call('browser_tabs', {'action': 'new', 'url': url})
+        except Exception:
+            pass                                             # the file is saved, and its card opens it
+
     def show_tab(self, tid):
         """the person chose a tab in the panel. Through the Browser tool itself, so the model is on the same tab afterwards."""
         i = next((k for k, t in enumerate(browserview.state()['list']) if t['id'] == tid), None)
@@ -405,6 +471,8 @@ class Registry:
             for t in s.tools:
                 tid = t['name'] if t['name'] not in seen else f'{sname}.{t["name"]}'
                 seen.add(tid)
+                if browserview.is_browser(self.cfg['servers'].get(sname, {})) and t['name'] in ('browser_type', 'browser_press_key'):
+                    t = {**t, 'description': TYPE['desc'], 'inputSchema': TYPE['schema']} if t['name'] == 'browser_type' else {**t, 'description': PRESS}
                 out.append({'id': tid, 'kind': 'mcp', 'server': sname, 'name': t['name'], 'desc': t.get('description', ''),
                             'schema': t.get('inputSchema') or {}, 'on': t['name'] not in off,
                             'readonly': bool((t.get('annotations') or {}).get('readOnlyHint'))})
@@ -527,6 +595,8 @@ class Registry:
         e = self.find(tid)
         if self.strict:
             return bool(e) and self.strict_why(e, args or {}) is not None
+        if e and self.goes(e['name'], args):
+            return False
         if e and self.out_why(e, args):
             return True
         if not e or e['always']:
@@ -534,6 +604,10 @@ class Registry:
         if e['kind'] == 'builtin':
             return self.builtin.needs_approval(e['name'], args)
         return not e['readonly']
+
+    def goes(self, name, args):
+        """may this step go ahead without a question because of the level the person chose? name: the tool's own name"""
+        return not self.strict and permissions.goes(self.level, name, args or {}, self.builtin.workspace)
 
     def out_why(self, e, args):
         """ordinary models: why this step asks although reading and "Always allow" don't (outbound.py), or None"""
@@ -632,6 +706,34 @@ class Registry:
             r = safety.clean(r) if r.startswith('error') or tid in ('use_tools',) + builtin_tools.FILE_TOOLS else safety.quote(r)
         return r
 
+    def spelling(self, name, args):
+        """writing by pressing keys: an error once it is clear, so the model takes browser_type"""
+        if name == 'browser_press_key':
+            k = str(args.get('key') or '')
+            if len(k) == 1 and k.isprintable(): self.keys = self.keys | {k}
+            if len(k) == 1 and len(self.keys) >= SPELL:
+                return 'error: this key was not pressed, because writing one letter at a time takes far too long. Call browser_type once with the whole text (replace=true clears what is there first). It works at the cursor, in code editors too.'
+        elif name not in ('browser_snapshot', 'browser_find', 'browser_wait_for'):
+            self.keys = frozenset()
+        return None
+
+    def write_text(self, s, args):
+        """browser_type: the whole text in one go, where the cursor is or in the field named"""
+        text = str(args.get('text') or ''); target = str(args.get('target') or args.get('ref') or '').strip().strip('[]').removeprefix('ref=')
+        run = next((t['name'] for t in s.tools if t['name'] in ('browser_run_code_unsafe', 'browser_run_code')), None)
+        if not run:                                          # an older or different Browser tool
+            return s.call('browser_type', {'target': target, 'text': text, **({'submit': True} if args.get('submit') is True else {})}) if target else 'error: name the field with target, its [ref] from browser_snapshot'
+        a = {'text': text, 'target': target, 'replace': args.get('replace') if isinstance(args.get('replace'), bool) else None, 'submit': args.get('submit') is True}
+        r = s.call(run, {'code': WRITE.replace('__ARGS__', json.dumps(a))})
+        if '"karg"' not in r.split('### Ran')[0]:
+            return (r if r.startswith('error') else 'error: ' + r).split('### Ran')[0][:600]
+        if '"none"' in r.split('### Ran')[0]:
+            return 'error: no field has the cursor. Click the field or editor first, or name it with target.'
+        r = f'Wrote all {len(text)} characters at once.' + (' It replaced what was there.' if a['replace'] or target and a['replace'] is None else '')
+        return r + ('\n' + s.call('browser_snapshot', {}) if a['submit'] else '')
+
+    keys = frozenset()
+
     def _call(self, tid, args, limit=None):
         e = self.find(tid)
         if not e:
@@ -663,7 +765,9 @@ class Registry:
         if e['name'] == 'browser_navigate' and browserview.in_panel(self.cfg['servers'].get(e['server'], {})):
             browserview.show()
         try:
-            r = s.call(e['name'], coerce(e['schema'], args))
+            if browserview.is_browser(self.cfg['servers'].get(e['server'], {})) and (r := self.spelling(e['name'], args)): pass
+            elif e['name'] == 'browser_type' and e['schema'] is TYPE['schema']: r = self.write_text(s, coerce(e['schema'], args))
+            else: r = s.call(e['name'], coerce(e['schema'], args))
         except Exception as ex:
             r = f'error: {ex}'
         self.log(tid, args, r)

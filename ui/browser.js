@@ -1,16 +1,18 @@
-// The browser panel, opened with the globe at the top right: a live view of the browser KARG's model uses. The person can use
+// The browser: a page of its own, or a panel beside a chat (the globe at its top right): a live view of the browser KARG's model uses. The person can use
 // it too, except with Abliterated models, where it only shows the page (the server refuses the rest).
 const pane = $('pane'), pimg = $('pane-img'), pview = $('pane-view'), pkeys = $('pane-keys'), purl = $('pane-url');
-let pstate = { open: false }, pTool = false, pStrict = false, pRun = 0, pSeq = 0;
+let beside = false, watching = false, pstate = { open: false }, pTool = false, pStrict = false, pRun = 0, pSeq = 0;
 const pageOpen = () => pstate.open && pstate.url && pstate.url !== 'about:blank';
 
 function paneOn(on, keep = true) {
-  pane.hidden = !on; document.body.classList.toggle('pane-on', on);
+  beside = on; const show = on && !pageNow || pageNow === 'web';          // beside a chat only while that chat is on screen
+  pane.hidden = !show; document.body.classList.toggle('pane-on', show && !pageNow);
   const b = $('pane-btn'); b.setAttribute('aria-expanded', String(on)); b.title = on ? 'Hide the browser' : 'Browser';
   if (keep) localStorage.setItem('kern-pane-on', on ? '1' : '0'); paneDraw(); paneFit();
-  pRun++; if (on) paneWatch(pRun);
+  if (show !== watching) { watching = show; pRun++; if (show) paneWatch(pRun); }
 }
-function paneState(s) { pstate = s; if (s.show && pane.hidden) paneOn(true, false);      // KARG is opening a page: bring the panel up
+const panePage = () => paneOn(beside, false);               // another page was opened (showPage)
+function paneState(s) { pstate = s; homeSmall(); if (s.show && pane.hidden) paneOn(true, false);      // KARG is opening a page: bring the panel up
   if (!s.open) { pimg.hidden = true; pimg.removeAttribute('src'); pSize = ''; } paneDraw(); paneFit(); }
 function paneTools(d) { pStrict = !!d.strict; pTool = d.servers.some((s) => s.panel && s.enabled && s.state !== 'error'); paneDraw(); }
 async function paneHello() { const s = await getj('/api/browser'); if (s) paneState(s); }
@@ -126,9 +128,9 @@ $('pane-bar').onsubmit = (e) => { e.preventDefault(); const url = purl.value.tri
 purl.onfocus = () => purl.select();
 purl.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') { purl.blur(); paneDraw(); } };
 pane.querySelectorAll('[data-nav]').forEach((b) => { b.onclick = () => navDo({ t: b.dataset.nav }); });
-$('pane-btn').onclick = () => paneOn(pane.hidden);
-$('pane-close').onclick = () => { paneOn(false); $('pane-btn').focus(); };
-$('pane-setup').onclick = () => openDrawer(true);
+$('pane-btn').onclick = () => paneOn(!beside);
+$('pane-close').onclick = () => { if (pageNow === 'web') return showPage('home'); paneOn(false); $('pane-btn').focus(); };
+$('pane-setup').onclick = () => showPage('tools');
 $('pane-out').onclick = () => { if (native) native.postMessage({ action: 'open', url: pstate.url }); else window.open(pstate.url, '_blank', 'noopener'); };
 
 // width: drag the edge, or use the arrow keys on it
