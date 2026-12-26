@@ -24,4 +24,6 @@ try:
     call('POST', '/api/look', {'bg': 'sky'}); assert 'data-bg="sky"' in page() and len(files()) == 3; call('POST', '/api/look', {'bg': 'own'}); assert 'data-bg="own"' in page(); print('ok  it waits while another background is picked')
     os.remove(os.path.join(SUP, 'look', two[0])); assert 'data-bg="silk"' in page() and call('GET', '/look/own-../../settings.json')[0] == 404; print('ok  a picture that went missing does no harm')
     call('POST', '/api/look/own', {}); assert not files() and 'data-bg="silk"' in page() and 'own-' not in page(); print('ok  removing it leaves nothing')
+    for c in ('black', 'cream', 'navy'): call('POST', '/api/look', {'bg': c, 'theme': 'dark'}); assert f'data-bg="{c}"' in page()
+    print('ok  the plain colors are kept')
 finally: p.kill()

@@ -33,14 +33,14 @@ function chooseFolder() {                              // the Mac's folder windo
 
 async function libRefresh() {
   const d = await getj('/api/library'); if (!d) return;
-  lib = d; if (d.chat) curChat = d.chat; if (folderNow) nameFolder();
+  lib = d; if (d.chat) curChat = d.chat; if (typeof friendBar === 'function') friendBar(); if (folderNow) nameFolder();
   drawRecents(); if (pageNow === 'trace') { traceKick(); return; }
   if (pageNow && !['onboard', 'settings', 'tools', 'web'].includes(pageNow)) showPage(pageNow, pageArg, true);     // those four show nothing from the library
 }
 function libHello(chat) { if (chat) curChat = chat; if (typeof crewLoad === 'function') crewLoad(); libRefresh(); }
 function libChat(ev) {
   if (typeof warmed !== 'undefined') warmed = false;
-  curChat = { id: ev.id, title: ev.title, project: ev.project }; if (typeof crewSet === 'function') crewSet(ev.team);
+  curChat = { id: ev.id, title: ev.title, project: ev.project }; if (typeof crewSet === 'function') crewSet(ev.team); if (typeof friendBar === 'function') friendBar();
   if (ev.history) {                                  // switched chats: draw the saved conversation
     clearLog(); ev.history.forEach((h) => handle(h)); setBusy(false);
     if (ev.history.length) log.querySelector('#empty') && log.querySelector('#empty').remove();

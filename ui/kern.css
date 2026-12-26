@@ -32,6 +32,16 @@
 :root[data-theme="dark"][data-bg="silk"] { --dim: .5; } :root[data-theme="dark"][data-bg="waves"] { --dim: .32; --bg: #2c1a1f; --pane-bg: rgb(20 6 10 / .46); --brand: #ea2a33; }
 :root[data-theme="dark"][data-bg="trails"] { --pane-bg: rgb(40 42 56 / .42); --edge: rgb(255 255 255 / .2); }
 :root[data-theme="light"][data-bg="own"] { --pane-bg: rgb(255 255 255 / var(--own-light)); --dim: var(--own-dim); } :root[data-theme="dark"][data-bg="own"] { --pane-bg: rgb(14 14 22 / var(--own-dark)); --dim: .12; }      /* --scene and --soft are on the page itself (server.py) */
+/* plain colors: the same names, one color each */
+:root[data-bg="black"] { --scene: linear-gradient(#000, #000) !important; --soft: var(--scene) !important; }
+:root[data-bg="cream"] { --scene: linear-gradient(#f3e8d2, #f3e8d2) !important; --soft: var(--scene) !important; }
+:root[data-bg="navy"] { --scene: linear-gradient(#0f2145, #0f2145) !important; --soft: var(--scene) !important; }
+:root[data-theme="dark"][data-bg="black"] { --bg: #1b1b1d; --pane-bg: rgb(255 255 255 / .1); --edge: rgb(255 255 255 / .16); }
+:root[data-theme="dark"][data-bg="navy"] { --bg: #1b2d52; --pane-bg: rgb(255 255 255 / .09); --edge: rgb(255 255 255 / .17); }
+:root[data-theme="dark"][data-bg="cream"] { --bg: #2f2920; --pane-bg: rgb(38 32 24 / .92); --edge: rgb(38 32 24 / .3); }
+:root[data-theme="light"][data-bg="cream"] { --bg: #fffbf3; --pane-bg: rgb(255 255 255 / .5); --edge: rgb(94 72 34 / .2); }
+:root[data-theme="light"]:is([data-bg="black"], [data-bg="navy"]) { --pane-bg: rgb(255 255 255 / .86); }
+:root[data-bg="cream"] :is(.page.full, .sq-trace) { --pane-bg: rgb(28 24 20 / .93); }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 button { font: inherit; color: inherit; cursor: pointer; }
@@ -103,6 +113,7 @@ main { overflow-y: auto; scroll-behavior: smooth; }
 .tool .arg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 .tool .state { font-family: var(--sans); font-size: 12px; color: var(--ink-3); flex: none; }
 .tool.ok .state { color: var(--ok); } .tool.bad .state { color: var(--bad); }
+.painting { padding: 0 12px 11px; font-size: 13.5px; color: var(--ink-2); }
 .tool.running .state::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--accent); animation: pulse 1.2s var(--ease) infinite; }
 .tool pre { margin: 0; padding: 10px 12px; border-top: 1px solid var(--line); background: var(--code-bg); font: 12px/1.5 var(--mono); color: var(--ink-2); white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; display: none; }
 .tool.open pre { display: block; }
@@ -204,7 +215,7 @@ textarea:focus-visible { outline: none; }
 .progress .track i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 6px; transition: width .25s linear; }
 .dl-meta { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .dl-err { color: var(--bad) !important; font-size: 13.5px; margin-top: 12px !important; }
-.composer.locked { opacity: .45; pointer-events: none; }
+.composer.locked, body:has(.composer.locked) #model { opacity: .45; pointer-events: none; }
 
 /* model picker */
 .pick { position: relative; }
@@ -452,8 +463,10 @@ input.rename { width: 100%; font: inherit; color: inherit; background: transpare
 /* the browser panel */
 .app { grid-template-columns: minmax(0, 1fr); } .bar { container-type: inline-size; }
 .bar .folder, .bar .pick { min-width: 0; } .bar .pick .folder { max-width: 100%; } .bar .ghost, .bar .icon { flex: none; }
-@container (max-width: 740px) { #folder { flex: 0 1 auto; max-width: 110px; } #speed-name, #speed .chev { display: none; } .bar .pick:has(#speed) { flex: none; } }
+@container (max-width: 740px) { .composer #folder { flex: 0 1 auto; max-width: 110px; } #speed-name, #speed .chev { display: none; } .bar .pick:has(#speed) { flex: none; } }
 @container (max-width: 460px) { #folder span { display: none; } #folder { flex: none; } #tools-btn { font-size: 0; gap: 4px; padding: 0 8px; } #tools-btn .count { font-size: 12px; } }
+/* the model, beside the folder: an open list lies over the message box too */
+.bar:has(.menu:not([hidden])) { z-index: 6; }
 @container (max-width: 400px) { #model:has(.abliterated-tag) > svg:first-child, #model .mname { display: none; } #model .abliterated-tag { margin: 0; } }
 .pane { position: relative; display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-width: 0; height: 100vh; border-left: 1px solid var(--line); background: var(--sunk); }
 .pane[hidden] { display: none; }
@@ -718,10 +731,15 @@ input.rename { width: 100%; font: inherit; color: inherit; background: transpare
 
 
 /* permissions: the button by the message box. Where the row gets tight, the words you type have a line of their own above the buttons */
-.composer #perm-menu { left: 0; right: auto; width: 330px; } #perm-menu .d, #perm-menu .t { white-space: normal; overflow: visible; }
+.composer #perm-menu { width: 330px; } #perm-menu .d, #perm-menu .t { white-space: normal; overflow: visible; }
 .perm[data-level="full"], .perm[data-level="full"]:hover { color: var(--bad); } .menu button:disabled { opacity: .5; cursor: default; }
 .dock { container-type: inline-size; position: relative; z-index: 5; }
-@container (max-width: 700px) {
+.composer.long .row { flex-wrap: wrap; } .composer.long .row textarea { order: -1; flex: 1 0 100%; padding: 6px 8px 2px; } .composer.long .row > .pick:has(#perm) { margin-left: auto; }
+@container (max-width: 480px) {
   .composer .row { flex-wrap: wrap; } .composer .row:has(textarea) textarea { order: -1; flex: 1 0 100%; padding: 6px 8px 2px; }
-  .composer .row > .pick:has(#perm) { margin-right: auto; }
+  .composer .row > .pick:has(#perm) { margin-left: auto; }
+}
+@container (max-width: 720px) {
+  body[data-at="home"] .composer .row { flex-wrap: wrap; } body[data-at="home"] .composer .row:has(textarea) textarea { order: -1; flex: 1 0 100%; padding: 6px 8px 2px; }
+  body[data-at="home"] .composer .row > .pick:has(#perm) { margin-left: auto; }
 }

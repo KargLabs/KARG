@@ -137,8 +137,21 @@ def result(c):
             'files': files, 'when': c.get('updated'), 'home': not c.get('cloud'), 'looked': any(handoff.keep_home(d, h)[1] for d in (c.get('data') or {}, {'turns': [('user', 'x')]}))}
 
 
+def friends_posts(o):
+    """what a friend's side sent for this objective (friends.py), as results"""
+    import friends
+    return [{**p, 'title': p.get('part') or p.get('text', '')[:80], 'ai': ''} for p in friends.HUB.posts(o['share'])] if o.get('share') and friends.HUB else []
+
+
 def results(o):
-    """the newest result of each chat and task of an objective, oldest first"""
+    """the newest result of each chat and task of an objective, oldest first. While a friend works on it too, results of the person's other chats stay out: only what the friend's side sent"""
+    import friends
+    got = friends_posts(o)
+    if o.get('share') and friends.on(o['id']): return got
+    return sorted(got + own_results(o), key=lambda r: r['when'] or 0)
+
+
+def own_results(o):
     tasks = {t['id']: t for t in library.list_tasks()}; out = []
     for key in o['items']:
         kind, _, i = str(key).partition(':'); t = tasks.get(i) if kind == 'task' else None; got = look((t or {}).get('last_chat') or '' if kind == 'task' else i)
@@ -150,17 +163,31 @@ def fresh(cid, history):
     """the results this chat does not show yet: only for an output chat"""
     o = next((o for o in load() if cid and o.get('output') == cid), None)
     if not o: return []
-    have = {h.get('k') for h in history if h.get('type') == 'result'}; return [{**r, 'files': [f for f in r['files'] if os.path.isfile(f)]} for r in results(o) if r['k'] not in have]
+    have = {h.get('k') for h in history if h.get('type') in ('result', 'friend')}; return [{**r, 'files': [f for f in r['files'] if os.path.isfile(f)]} for r in results(o) if r['k'] not in have]
 
 
 def say(r, most=3000):
     """a result as text for a model"""
     t = r.get('text') or ''; who = r.get('who') or r.get('ai') or 'KARG'
+    if r.get('type') == 'friend':
+        f = r.get('from') or 'a friend'; return safety.quote(f'{who}, on {f}\'s Mac' + (f', about "{r["part"]}"' if r.get('part') else '') + ': ' + (t if len(t) <= most else t[:most] + ' [shortened]') + (f'\n(Files: {", ".join(r["files"])})' if r.get('files') else ''))
     return f'Result of the {r.get("kind") or "chat"} "{r.get("title")}", by {who}: ' + (t if len(t) <= most else t[:most] + ' [shortened]') + (f'\n(Files: {", ".join(r["files"])})' if r.get('files') else '')
+
+
+def share(oid, sid, folder, may):
+    """a friend was let in: a new output chat in a folder of its own, with only the agents that can be kept to it. The old one stays, as a chat of the objective"""
+    with _lock:
+        os_ = load(); o = next((x for x in os_ if x['id'] == oid), None)
+        if not o: raise ValueError('That objective is gone.')
+        old = o.get('output'); was = workplace(o) if not o.get('share') else o['share'].get('was')
+        if old and library.get_chat(old) and f'chat:{old}' not in o['items']: o['items'].append(f'chat:{old}')
+        p = library.project_at(folder); c = library.new_chat(f'{o["name"]}: output'[:120], p['id'] if p else None, folder); c['team'] = _crew(o, may); library.save_chat(c)
+        o.update(output=c['id'], share={'id': sid, 'folder': folder, 'was': was}); library._write(FILE, os_); return c['id']
 
 
 def _spot(o, base):
     """the folder most of its chats and tasks work in. None yet: one of its own in KARG's folder"""
+    if o.get('share'): os.makedirs(o['share']['folder'], exist_ok=True); return o['share']['folder']
     tasks = {t['id']: t for t in library.list_tasks()}; n = collections.Counter()
     for key in o['items']:
         kind, _, i = str(key).partition(':'); t = tasks.get(i) if kind == 'task' else None; p = library.get_project(t['project']) if t and t.get('project') else None
@@ -195,6 +222,8 @@ def output(oid, base, may, open_=None):
     with _lock:
         os_ = load(); o = next((x for x in os_ if x['id'] == oid), None)
         if not o: raise ValueError('That objective is gone.')
+        if o.get('share'):
+            import friends; can = may; may = lambda a: can(a) and friends.may(a['model'])
         c = library.get_chat(o['output']) if o.get('output') else None
         if not c:
             f = _spot(o, base); p = library.project_at(f); c = library.new_chat(f'{o["name"]}: output'[:120], p['id'] if p else None, f); c['team'] = _crew(o, may); library.save_chat(c)
@@ -206,7 +235,8 @@ def output(oid, base, may, open_=None):
 
 
 def workplace(o):
-    """the folder of its output chat, or None: new chats and tasks without a folder of their own work there too"""
+    """the folder of its output chat, or None: new chats and tasks without a folder of their own work there too. Never the folder that is shared with a friend"""
+    if (o or {}).get('share'): f = o['share'].get('was'); return f if f and os.path.isdir(f) else None
     c = {c['id']: c for c in library.list_chats()}.get((o or {}).get('output')); f = library.folder_of(c, '') if c and (c.get('folder') or c.get('project')) else None
     return f if f and os.path.isdir(f) else None
 
@@ -226,9 +256,9 @@ def unstage():
         if os.path.exists(OUT): os.remove(OUT)
 
 
-def stage(o, workspace):
-    """puts copies of the objective's documents in this folder. Returns what the agent is told, '' when there is nothing"""
-    fs = docs(o['id']) if o else []; unstage()
+def stage(o, workspace, only=None):
+    """puts copies of the objective's documents in this folder. Returns what the agent is told, '' when there is nothing. only: the ones a friend may see, in a chat shared with one"""
+    fs = [f for f in docs(o['id']) if only is None or f['name'] in only] if o else []; unstage()
     if not fs: return ''
     ws = os.path.realpath(workspace); spot = os.path.join(ws, SPOT); _clear(spot)
     if os.path.realpath(spot) != spot or os.path.lexists(spot): raise OSError(f'{SPOT} in this folder is in use')
@@ -293,7 +323,7 @@ def look(cid):
     if _seen.get(cid, (None,))[0] != m:
         c = library.get_chat(cid)
         if not c: return None
-        _seen[cid] = (m, c.get('team') or [], [{**r, 'state': r['state'] or 'stopped'} for r in runs(c.get('history') or [])], result(c), {h.get('k') for h in c.get('history') or [] if h.get('type') == 'result'}, c.get('title') or '')     # it never ended: KARG was closed
+        _seen[cid] = (m, c.get('team') or [], [{**r, 'state': r['state'] or 'stopped'} for r in runs(c.get('history') or [])], result(c), {h.get('k') for h in c.get('history') or [] if h.get('type') in ('result', 'friend')}, c.get('title') or '')     # it never ended: KARG was closed
     return _seen[cid][1:]
 
 
@@ -354,7 +384,7 @@ def view(live, label, plain):
         c = chats.get(o.get('output')); on = live if live and c and live['chat'] == c['id'] else None; rs = results(o); have = (look(c['id']) or ([], [], None, set()))[3] if c else set()
         if c: used.add('chat:' + c['id'])
         out.append({'id': o['id'], 'name': o['name'], 'items': items, 'docs': docs(o['id']), 'ais': [{'id': m['id'], 'name': m['name'], 'role': m['role'], 'ai': label(m)} for m in team.members(o.get('ais'))],
-                    'output': {'chat': c['id'] if c else None, 'folder': workplace(o), 'state': on['state'] if on else 'idle', 'results': len(have | {r['k'] for r in rs}), 'new': len([r for r in rs if r['k'] not in have]),
+                    'output': {'chat': c['id'] if c else None, 'folder': (o.get('share') or {}).get('folder') or workplace(o), 'state': on['state'] if on else 'idle', 'results': len(have | {r['k'] for r in rs}), 'new': len([r for r in rs if r['k'] not in have]),
                                'last': {'title': rs[-1]['title'], 'who': rs[-1]['who'] or rs[-1]['ai']} if rs else None}})
     loose = [task(t) for t in tasks if 'task:' + t not in used]
     more = []

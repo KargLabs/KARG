@@ -4,7 +4,7 @@ const navIcon = (k) => document.querySelector(`.side-nav [data-page="${k}"] svg`
 const SQUARES = [['trace', 'Trace'], ['tasks', 'Agent Tasks'], ['chats', 'Chats'], ['agents', 'Build an agent'], ['crew', 'Your agents'], ['folders', 'Folders'], ['skills', 'Skills'], ['tools', 'Tools'], ['web', 'Browser']];
 
 function homeOpen(host) {
-  homeShut(); $('folder-pick').classList.add('up'); $('model').closest('.pick').before($('folder-pick')); homeJob = '';
+  homeShut(); $('folder-pick').classList.add('up'); $('perm').closest('.pick').before($('folder-pick'), $('model-pick')); homeJob = '';
   host.innerHTML = `<div class="home">${SQUARES.map(([k, n]) => `<section class="sq glass sq-${k}"><button type="button" class="open" data-to="${k}">${navIcon(k)}<span>${n}</span></button><div class="in"></div></section>`).join('')}</div>`;
   host.querySelectorAll('.open').forEach((b) => { b.onclick = () => showPage(b.dataset.to); });
   const build = homeBox('agents'); build.innerHTML = `${FACE}<div class="ideas"><strong>What should it do?</strong></div>`;
@@ -13,7 +13,7 @@ function homeOpen(host) {
   homeDraw(); homeArena(); clearInterval(homeTimer); homeTimer = setInterval(() => { if (!document.hidden) homeArena(); }, 4000);
   input.focus({ preventScroll: true });
 }
-function homeShut() { clearInterval(homeTimer); const p = $('folder-pick'); if (p.classList.contains('up')) { p.classList.remove('up'); $('list-btn').after(p); } }
+function homeShut() { clearInterval(homeTimer); const p = $('folder-pick'); if (p.classList.contains('up')) { p.classList.remove('up'); $('list-btn').after(p, $('model-pick')); } }
 const homeBox = (k) => page.querySelector(`.sq-${k} .in`);
 function homeDraw() { homeChats(); homeSmall(); homeTask(); }
 async function homeArena() { const d = await getj('/api/arena').catch(() => null); if (!d || pageNow !== 'home') return; arenaData = d; homeTask(); homeChats(); }

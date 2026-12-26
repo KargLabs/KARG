@@ -51,6 +51,14 @@
     </button>
     <div class="menu wide" id="folder-menu" role="menu" aria-label="Folders" hidden></div>
   </div>
+  <div class="pick" id="model-pick">
+    <button class="folder" id="model" type="button" title="Choose the model KARG uses" aria-haspopup="menu" aria-expanded="false">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="4.5" width="11" height="11" rx="2.5"/><path d="M8 2.5v2M12 2.5v2M8 15.5v2M12 15.5v2M2.5 8h2M2.5 12h2M15.5 8h2M15.5 12h2"/></svg>
+      <span id="model-name">KARG</span>
+      <svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 8l4 4 4-4"/></svg>
+    </button>
+    <div class="menu" id="model-menu" role="menu" hidden></div>
+  </div>
   <div class="spacer"></div>
   <button class="ghost" id="phone-btn" type="button" title="Use KARG from your phone" hidden>
     <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5.5" y="2.5" width="9" height="15" rx="2.2"/><path d="M9 15h2"/></svg>
@@ -82,6 +90,7 @@
   <div class="tools-off" id="cloud-strip" role="status" hidden><span><strong></strong><span class="d"></span></span><button class="btn" id="cloud-change" type="button" hidden>Change</button></div>
   <div class="tools-off" id="tools-off" hidden><span><strong>This model can search and read web pages.</strong> Turn on clicking and typing too? Each step asks first.</span>
     <button class="btn" id="tools-off-on" type="button">Turn on</button><button class="btn quiet" id="tools-off-no" type="button">Not now</button></div>
+  <div class="tools-off" id="friend-held" role="status" hidden><span></span><button class="btn" type="button">Look at it</button></div>
   <div class="crew" id="crew" role="group" aria-label="Agents that work on this chat" hidden></div>
   <form class="composer glass" id="composer">
     <div class="tray" id="tray" hidden></div>
@@ -89,6 +98,10 @@
     <button class="tool-btn" id="attach" type="button" aria-label="Attach a picture or document" title="Attach a picture or document (or paste or drop one)">
       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 9.2l-5.6 5.6a3.6 3.6 0 01-5.1-5.1l6-6a2.4 2.4 0 013.4 3.4l-6 6a1.2 1.2 0 01-1.7-1.7l5.4-5.4"/></svg>
     </button>
+    <input type="file" id="file" accept="image/*,.pdf,.docx,.md,.txt,.csv,.html,.json,.rtf" multiple hidden>
+    <label class="sr" for="input">Message KARG</label>
+    <textarea id="input" rows="1" placeholder="Ask KARG to do something" autocomplete="off" spellcheck="true"></textarea>
+    <select id="friend-to" class="to-who" aria-label="Who reads this" hidden><option value="both">Both teams</option><option value="mine">My team</option><option value="friend"></option></select>
     <div class="pick">
       <button class="folder perm" id="perm" type="button" aria-haspopup="menu" aria-expanded="false">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.8l5.8 2.1v4.3c0 3.7-2.4 6.4-5.8 8-3.4-1.6-5.8-4.3-5.8-8V4.9z"/><path id="perm-mark" d=""/></svg>
@@ -96,17 +109,6 @@
         <svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 8l4 4 4-4"/></svg>
       </button>
       <div class="menu wide" id="perm-menu" role="menu" aria-label="How much KARG does without asking" hidden></div>
-    </div>
-    <input type="file" id="file" accept="image/*,.pdf,.docx,.md,.txt,.csv,.html,.json,.rtf" multiple hidden>
-    <label class="sr" for="input">Message KARG</label>
-    <textarea id="input" rows="1" placeholder="Ask KARG to do something" autocomplete="off" spellcheck="true"></textarea>
-    <div class="pick">
-      <button class="folder" id="model" type="button" title="Choose the model KARG uses" aria-haspopup="menu" aria-expanded="false">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="4.5" width="11" height="11" rx="2.5"/><path d="M8 2.5v2M12 2.5v2M8 15.5v2M12 15.5v2M2.5 8h2M2.5 12h2M15.5 8h2M15.5 12h2"/></svg>
-        <span id="model-name">KARG</span>
-        <svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 8l4 4 4-4"/></svg>
-      </button>
-      <div class="menu" id="model-menu" role="menu" hidden></div>
     </div>
     <div class="pick">
       <button class="folder" id="speed" type="button" title="Choose how fast or how careful KARG is" aria-haspopup="menu" aria-expanded="false">
@@ -204,6 +206,7 @@
 <script src="arena.js"></script>
 <script src="qr.js"></script>
 <script src="phone.js"></script>
+<script src="friends.js"></script>
 <script src="trace.js"></script>
 <script src="map.js"></script>
 <script src="browser.js"></script>

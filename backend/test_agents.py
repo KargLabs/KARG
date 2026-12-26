@@ -54,7 +54,7 @@ class Undo:
     def commit(self, u): return 'undo-1'
 def run(aid, mode, yes=True):
     put('mode', mode); ev = []; ws = tempfile.mkdtemp(); undo = Undo()
-    reg = types.SimpleNamespace(goes=lambda *a: False, strict=False, job=None, keep_on=False, builtin=types.SimpleNamespace(undo=undo), set_workspace=lambda w: None, new_chat=lambda: None)
+    reg = types.SimpleNamespace(goes=lambda *a: False, strict=False, job=None, keep_on=False, builtin=types.SimpleNamespace(undo=undo), set_workspace=lambda w: None, new_chat=lambda: None, shared=lambda: False)
     def emit(e):
         ev.append(e)
         if e['type'] == 'approval': a = g.approvals[e['id']]; a[1] = yes; a[0].set()

@@ -80,7 +80,18 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         }
     }
 
-    // letting a phone in: Touch ID, or the Mac's password where there is none
+    // a friend's invite was clicked (karg://join#...): the page opens with the link filled in, and joining still takes a press (ui/friends.js)
+    var invite: String?, pageReady = false
+    func application(_ a: NSApplication, open urls: [URL]) {
+        guard let u = urls.first(where: { $0.scheme == "karg" && $0.host == "join" }), u.absoluteString.count < 600 else { return }
+        invite = u.absoluteString; showInvite(); NSApp.activate(ignoringOtherApps: true)
+    }
+    func showInvite() {
+        guard pageReady, let i = invite, let d = try? JSONSerialization.data(withJSONObject: [i]), let js = String(data: d, encoding: .utf8) else { return }
+        invite = nil; web.evaluateJavaScript("window.kernJoin && window.kernJoin(\(js)[0])")
+    }
+
+    // letting a phone or a friend in: Touch ID, or the Mac's password where there is none
     func confirmOwner(_ why: String) {
         let c = LAContext(); var err: NSError?
         let answer: (Bool) -> Void = { ok in DispatchQueue.main.async { self.web.evaluateJavaScript("window.kernOwner && window.kernOwner(\(ok))") } }
@@ -237,6 +248,8 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             awake.seen = true
         } else if action == "confirmOwner" {
             confirmOwner(String((body["why"] as? String ?? "let this phone control KARG").prefix(80)))
+        } else if action == "joinReady" {
+            pageReady = true; showInvite()
         } else if action == "dictate" {
             (body["on"] as? Bool ?? false) ? voice.start() : voice.stop()
         } else if action == "open", let s = body["url"] as? String, let u = URL(string: s), ["http", "https"].contains(u.scheme ?? "") {

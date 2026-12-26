@@ -22,7 +22,13 @@ async function arenaLoad(box) {
   arenaData = d; arenaDraw(box);
 }
 function arenaGo(at, sel) { arenaAt = at; arenaSel = sel || null; }
-function arenaTo(at, sel) { arenaGo(at, sel); arenaHideForm(); }
+function arenaTo(at, sel) { if (sel) arenaShowSide(true); arenaGo(at, sel); arenaHideForm(); }      // picking an agent or a task is asking for its details
+const arenaSideOn = () => root.dataset.side !== 'off';
+function arenaPanel(box, on) {                         // without drawing again, so a half filled form stays
+  box.querySelector('.det').hidden = !on; box.classList.toggle('alone', !on); const f = box.querySelector('.flip'); if (!f) return;
+  f.querySelector('input').checked = on; f.title = on ? 'Hide the details on the right' : 'Show the details on the right';
+}
+function arenaShowSide(on) { if (on === arenaSideOn()) return; root.dataset.side = on ? 'on' : 'off'; post('/api/look', { side: root.dataset.side }); }
 function arenaShowForm(form) { const s = page.querySelector('.stagep'); if (!s) return; arenaShut(); form.classList.add('plainform'); s.replaceChildren(form); s.scrollTop = 0; arenaNaming = form; }
 function arenaHideForm() { arenaNaming = null; arenaShut(); const b = page.querySelector('.arena'); if (b && arenaData) arenaDraw(b); }
 async function arenaDo(what, body) {
@@ -43,27 +49,33 @@ function arenaLook(o) {
   const states = o.items.map((x) => x.state), part = all ? `${done} of ${all} done` : '';
   const ask = (g && g.asks.length) || states.includes('waiting'), on = (g && g.live) || states.includes('working') || states.includes('loading');
   const text = ask ? 'Waiting for you' : on ? ['Working', part].filter(Boolean).join(', ') : g && g.state === 'done' ? 'Done' : g && g.state === 'limit' ? 'Stopped at your limit' : g && g.state === 'working' ? 'Paused while you use KARG' : part || 'Nothing in it yet';
-  return { done, all, ask: !!ask, on: !!on, text };
+  const pal = o.share && { words: 'Your friend is here', invite: 'Invite sent' }[o.share.state];
+  if (pal && !ask) return { done, all, ask: o.share.state === 'words', on: !!on, text: o.share.state === 'words' ? pal : text === 'Nothing in it yet' ? pal : text };
+  return { done, all, ask: !!ask, on: !!on, text: o.share && o.share.state === 'on' && text === 'Nothing in it yet' ? `Together with ${friendName(o.share)}` : text };
 }
 const taskNext = (t) => t.every === 'hand' ? 'Only when you run it' : !t.on ? 'Paused' : t.next_run ? `Next ${new Date(t.next_run * 1000).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : t.when;
 function arenaJobs(d) {
   const of = (kind) => d.loose.filter((x) => x.kind === kind), tasks = of('task'), chats = of('chat'), sum = (xs, idle) => { const s = xs.map((x) => x.state); return s.includes('waiting') ? { text: 'Waiting for you', ask: true } : s.includes('working') || s.includes('loading') ? { text: 'Working', on: true } : { text: idle }; };
-  return [...d.objectives.map((o) => ({ id: o.id, name: o.name, o, ...arenaLook(o) })),
+  return [...friendJobs(), ...d.objectives.map((o) => ({ id: o.id, name: o.name, o, ...arenaLook(o) })),
     ...(tasks.length ? [{ id: 'tasks', name: d.objectives.length ? 'Other tasks' : 'Your tasks', items: tasks, ...sum(tasks, plural(tasks.length, 'task')) }] : []),
     ...(chats.length ? [{ id: 'chats', name: d.objectives.length ? 'Other chats' : 'Your chats', items: chats, ...sum(chats, plural(chats.length, 'chat')) }] : [])];
 }
 function arenaDraw(box) {
   const had = document.activeElement && box.contains(document.activeElement) && document.activeElement.dataset.k, tops = ['.stagep', '.det', '.jobs'].map((q) => { const x = box.querySelector(q); return x ? [q, x.scrollTop, x.scrollLeft] : null; }).filter(Boolean);
   const jobs = arenaJobs(arenaData); let at = jobs.find((j) => j.id === arenaAt); if (!at && arenaAt !== 'new') { at = jobs.find((j) => j.ask) || jobs.find((j) => j.on) || jobs[0]; arenaGo(at ? at.id : 'new'); }
-  box.innerHTML = '<div class="jobs" role="group" aria-label="Jobs"></div><section class="stagep glass"></section><section class="det glass" aria-label="Details"></section>'; const [row, stage, det] = box.children;
+  box.innerHTML = '<div class="jobrow"><div class="jobs" role="group" aria-label="Jobs"></div></div><section class="stagep glass"></section><section class="det glass" aria-label="Details"></section>'; const [top, stage, det] = box.children, row = top.firstChild;
   jobs.forEach((j) => {
     const b = row.appendChild(el('button', 'jobq glass' + (j.ask ? ' ask' : ''), '<strong></strong><span></span>')); b.type = 'button'; b.dataset.k = 'job:' + j.id; b.setAttribute('aria-pressed', String(j === at));
     b.children[0].textContent = b.title = j.name; b.children[1].textContent = j.text; b.onclick = () => arenaTo(j.id);
   });
-  const add = row.appendChild(el('button', 'jobq glass add', '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg><span>New</span>')); add.type = 'button'; add.dataset.k = 'job:new'; add.setAttribute('aria-pressed', String(!at)); add.onclick = () => arenaTo('new');
-  if (!at) arenaNewJob(stage); else if (at.o) arenaObjective(stage, at.o); else arenaGrid(stage, at);
-  det.hidden = !at; if (at) { if (at.o) arenaSide(det, at.o); else arenaItemSide(det, at.items.find((x) => arenaSel === `i:${x.kind}:${x.id}`) || at.items[0], { id: null }); }
-  box.classList.toggle('alone', !at); tops.forEach(([q, y, x]) => { const e = box.querySelector(q); if (e) { e.scrollTop = y; e.scrollLeft = x; } });
+  const add = top.appendChild(el('button', 'jobq glass add', '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg><span>New</span>')); add.type = 'button'; add.dataset.k = 'job:new'; add.title = 'New job'; add.setAttribute('aria-label', 'New job'); add.setAttribute('aria-pressed', String(!at)); add.onclick = () => arenaTo('new');
+  if (at) {                                             // beside the +, so it stays when the panel is gone
+    const w = top.appendChild(el('label', 'jobq glass flip', '<span>Details</span>')).appendChild(sw(arenaSideOn(), (on) => { arenaShowSide(on); arenaPanel(box, on); }, 'Show the details')); w.firstChild.dataset.k = 'side';
+  }
+  const pal = !!at && friendDraw(stage, det, at), must = pal && !(at.o && at.o.share.state === 'on');      // while inviting or joining, what stays private is always in view
+  if (!at) arenaNewJob(stage); else if (!pal && at.o) arenaObjective(stage, at.o); else if (!pal) arenaGrid(stage, at);
+  if (at && !det.firstChild) { if (at.o) arenaSide(det, at.o); else arenaItemSide(det, at.items.find((x) => arenaSel === `i:${x.kind}:${x.id}`) || at.items[0], { id: null }); }
+  arenaPanel(box, !!at && (must || arenaSideOn())); tops.forEach(([q, y, x]) => { const e = box.querySelector(q); if (e) { e.scrollTop = y; e.scrollLeft = x; } });
   if (had) { const b = [...box.querySelectorAll('[data-k]')].find((x) => x.dataset.k === had); if (b) b.focus({ preventScroll: true }); }
 }
 const PLUS = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg>';
@@ -72,9 +84,10 @@ function arenaNewJob(stage) {
   const way = (name, text, k, go) => { const b = ways.appendChild(el('button', 'bigq', '<strong></strong><span></span>')); b.type = 'button'; b.dataset.k = k; b.children[0].textContent = name; b.children[1].textContent = text; b.onclick = go; };
   way('Finish something big', 'A game, a website, a report. Agents share the work and keep at it until it is done.', 'way:job', () => {
     const f = arenaName('', async (name, ais) => { const r = await post('/api/arena/objective', { name, ais }); if (r.error) return toast(r.error); arenaGo(r.objective.id); arenaNaming = null; await arenaFresh(); const b = [...page.querySelectorAll('[data-k]')].find((x) => x.dataset.k === 'goal:' + r.objective.id); if (b) b.focus(); }, true);
-    ways.replaceWith(f); stage.firstChild.textContent = 'What should they finish?'; f.firstChild.focus();
+    ways.replaceWith(f); const p = stage.querySelector('.paste'); if (p) p.remove(); stage.firstChild.textContent = 'What should they finish?'; f.firstChild.focus();
   });
   way('Do a task', 'Once, or again every day or week. For example a news brief each morning.', 'way:task', () => arenaNewTask());
+  if (arenaData && arenaData.friends && arenaData.friends.offered) friendPaste(stage);
 }
 function arenaName(value, done, pick) {
   const f = el('form', 'obj-name', '<input maxlength="80" required aria-label="Name of the objective" placeholder="Make a video game" autocomplete="off"><button class="btn primary" type="submit">Save</button><button class="btn" type="button">Cancel</button>');
@@ -93,7 +106,8 @@ function arenaObjective(stage, o) {                   // the middle: what it is,
     { text: 'Rename', go: () => { arenaShut(); const f = arenaName(o.name, (name) => arenaDo('objective', { id: o.id, name })); h.replaceWith(f); f.firstChild.focus(); f.firstChild.select(); } },
     { text: 'Delete objective', go: () => { arenaShut(); if (confirm(`Delete the objective “${o.name}”? Its chats and tasks stay.${o.docs.length ? ' The documents you added here are removed; your originals stay where they are.' : ''}`)) arenaDo('remove', { id: o.id }); } }]);
   const asks = el('div', 'asks'); if (g) g.asks.forEach((a) => asks.appendChild(goalAsk({ ...a, goal: o.id }, g.ask)));
-  stage.append(box, arenaPicture(o), asks, arenaDocs(stage, o));
+  if (o.share && o.share.state === 'ended') friendEnded(stage, o);
+  stage.append(box); if (friendsS) friendCard(stage, o); stage.append(arenaPicture(o), asks, arenaDocs(stage, o));
 }
 function arenaSide(det, o) {                          // the right: the picked agent, the picked chat or task, or the whole job
   const n = arenaSel && arenaSel.startsWith('a:') && picNodes(o).find((a) => 'a:' + (a.id || a.name) === arenaSel), x = arenaSel && arenaSel.startsWith('i:') && o.items.find((i) => arenaSel === `i:${i.kind}:${i.id}`);
@@ -137,7 +151,7 @@ function arenaGrid(stage, j) {                        // tasks or chats that bel
 }
 // its output chat: one chat with the folder, documents and agents of the objective, where the results of the others come together
 function arenaOutput(o) {
-  const x = o.output, b = el('button', 'btn results' + (x.new || o.goal && o.goal.state === 'done' ? ' primary' : ''), 'Results<b></b>'); b.type = 'button'; b.dataset.k = 'output:' + o.id;
+  const x = o.output, b = el('button', 'btn results' + (x.new || o.goal && o.goal.state === 'done' ? ' primary' : ''), (o.share && o.share.state === 'on' ? 'Output chat' : 'Results') + '<b></b>'); b.type = 'button'; b.dataset.k = 'output:' + o.id;
   b.title = x.state !== 'idle' ? WORDS[x.state] : x.last ? `${plural(x.results, 'result')}. Latest: ${x.last.title}${x.last.who ? `, by ${x.last.who}` : ''}` : 'What the chats and tasks make comes together here.';
   const n = b.querySelector('b'); n.textContent = x.new ? `${x.new} new` : ''; n.hidden = !x.new;
   b.onclick = async () => {
@@ -167,7 +181,8 @@ function arenaDocs(s, o) {
   if (o.docs.length > SHOW) row.appendChild(el('span', 'more')).textContent = `and ${o.docs.length - SHOW} more`;
   const add = el('button', 'btn small', 'Add documents'), file = el('input'); add.type = 'button'; add.dataset.k = 'docs:' + o.id; file.type = 'file'; file.multiple = true; file.hidden = true; add.onclick = () => file.click(); file.onchange = () => arenaSend(o, file.files); row.append(add, file);
   if (native && o.docs.length) { const f = el('button', 'ghost', 'Show folder'); f.type = 'button'; f.dataset.k = 'folder:' + o.id; f.onclick = async () => { const r = await post('/api/arena/folder', { id: o.id }); if (r.path) native.postMessage({ action: 'revealFile', path: r.path }); }; row.appendChild(f); }
-  note.textContent = o.docs.length ? 'Every agent here can open these. A cloud agent sends what it opens to its company.' : 'Drop files here for every agent on this job. A cloud agent sends what it opens to its company.';
+  if (o.share && o.share.state === 'on') note.textContent = `While you work together, agents open only the documents ${friendName(o.share)} can open too.`;
+  else note.textContent = o.docs.length ? 'Every agent here can open these. A cloud agent sends what it opens to its company.' : 'Drop files here for every agent on this job. A cloud agent sends what it opens to its company.';
   const has = (e) => [...(e.dataTransfer ? e.dataTransfer.types : [])].includes('Files');
   s.ondragover = s.ondragenter = (e) => { if (has(e)) { e.preventDefault(); e.stopPropagation(); s.classList.add('over'); } };
   s.ondragleave = (e) => { if (!s.contains(e.relatedTarget)) s.classList.remove('over'); };

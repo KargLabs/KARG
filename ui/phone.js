@@ -59,10 +59,12 @@ function phoneAsk(a) {
   b.querySelector('h2').textContent = `Allow this ${a.name}?`; b.querySelector('.phonenum').textContent = a.number.slice(0, 3) + ' ' + a.number.slice(3);
   const [yes, no] = b.querySelectorAll('.btn'); phoneDlg.number = a.number;
   yes.textContent = native ? 'Allow with Touch ID' : 'Allow'; no.onclick = phoneQuit; no.focus();                   // a stray Return never lets a phone in
-  yes.onclick = () => { if (phoneAsked) return; if (!native) { phoneDo('allow', { ok: true }); return; } phoneAsked = true; native.postMessage({ action: 'confirmOwner', why: `let this ${a.name} control KARG` }); };
+  yes.onclick = () => { if (phoneAsked) return; if (!native) { phoneDo('allow', { ok: true }); return; } phoneAsked = askOwner(`let this ${a.name} control KARG`, (ok) => { if (!phoneAsked) return; phoneAsked = false; if (ok) phoneDo('allow', { ok: true }); }); };
 }
-window.kernOwner = (ok) => { if (!phoneAsked) return; phoneAsked = false; if (ok) phoneDo('allow', { ok: true }); };       // the Mac's own Touch ID or password window answered
-window.kernSleep = () => { if (phoneS && phoneS.connected) postj('/api/phone/sleep'); };
+let ownerDone = null;
+function askOwner(why, done) { if (ownerDone) return false; ownerDone = done; native.postMessage({ action: 'confirmOwner', why }); return true; }      // one question at a time
+window.kernOwner = (ok) => { const done = ownerDone; ownerDone = null; if (done) done(ok); };       // the Mac's own Touch ID or password window answered
+window.kernSleep = () => { if (phoneS && phoneS.connected) postj('/api/phone/sleep'); if (typeof friendsS !== 'undefined' && friendsS && friendsS.shares.some((s) => s.state === 'on')) postj('/api/friends/sleep'); };
 
 function phoneList() {
   const s = phoneS, b = phoneOpen('list', `<h2>Phones</h2><div class="rows"></div><div class="stopcode"><p>Stop code, for when you lose your phone while you're out. Write it down.</p><div class="phonenum words"></div><p class="d"></p></div>

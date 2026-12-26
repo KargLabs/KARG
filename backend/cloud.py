@@ -317,7 +317,7 @@ def brief(history, start=0, room=24000, home=False):
             continue
         if k == 'user':
             flush(); out.append('The person: ' + (h.get('text') or '') + ''.join(f' [attached {f}]' for f in h.get('files') or []))
-        elif k == 'result' and not h.get('looked') and (home or not h.get('home')):
+        elif k == 'friend' and h.get('to') != 'friend' or k == 'result' and not h.get('looked') and (home or not h.get('home')):
             import arena; flush(); out.append(arena.say(h))
         elif k == 'text':
             text += h.get('delta') or ''
@@ -376,8 +376,8 @@ def _children(pid):
 
 class Lines:
     """a program that talks in lines of JSON"""
-    def __init__(self, cmd, cwd, aid=None):
-        self.p = subprocess.Popen(cmd, cwd=cwd, env=env(aid), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    def __init__(self, cmd, cwd, aid=None, more=None):
+        self.p = subprocess.Popen(cmd, cwd=cwd, env={**env(aid), **(more or {})}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         self.q = queue.Queue(); self.tail = ''; self.lock = threading.Lock(); _live.add(self)
         threading.Thread(target=self._out, daemon=True).start(); threading.Thread(target=self._err, daemon=True).start()
 
@@ -564,6 +564,11 @@ class CloudAgent(Base):
         root = os.path.realpath(self.workspace); p = os.path.realpath(os.path.join(root, os.path.expanduser(path)))
         return p.startswith(root + os.sep) and not any(x.startswith('.') for x in os.path.relpath(p, root).split(os.sep))
 
+    def _out(self, name, args):
+        """in a chat shared with a friend: a file outside its folder. Commands are asked about one by one"""
+        p = args.get('path'); root = os.path.realpath(self.workspace)
+        return bool(p) and name != 'run' and not (os.path.realpath(os.path.join(root, os.path.expanduser(str(p)))) + os.sep).startswith(root + os.sep)
+
     def private(self, name, args):
         said = json.dumps({k: v for k, v in args.items() if k != 'content'})      # what it touches, not the words it writes
         return any(t in name for t in handoff.TOOLS) or any(d in said for d in PRIVATE) or '.karg-trace' in said
@@ -573,6 +578,9 @@ class CloudAgent(Base):
         self.step(key, name, args); s = self.open[key]; undo = self.reg.builtin.undo; path = args.get('path')
         if self.private(name, args):
             s['no'] = 'never'; self.emit({'type': 'notice', 'text': f'{self.info["label"]} asked for your saved AI history or KARG\'s own files. KARG said no: they stay on this Mac.'}); return False
+        shared = self.reg.shared()
+        if shared and self._out(name, args):
+            s['no'] = 'never'; self.emit({'type': 'notice', 'text': f'{self.info["label"]} asked for a file outside this folder. KARG said no, because this chat is shared with a friend.'}); return False
         try:
             if name in ('write_file', 'edit_file', 'delete_file') and path and self._inside(path):
                 s['undo'] = undo.begin_file(os.path.realpath(os.path.join(self.workspace, os.path.expanduser(path))), name); return True
@@ -585,7 +593,7 @@ class CloudAgent(Base):
             try: s['undo'] = undo.begin_file(os.path.realpath(os.path.join(self.workspace, os.path.expanduser(path))), name)
             except Exception: self.emit({'type': 'notice', 'text': 'KARG could not keep a copy of this file, so this change has no Undo.'})
         with self.asking:
-            ok = not self.stop.is_set() and (go or longjob.allows(self.reg.job, name, args, note) or self._ask(s, note))
+            ok = not self.stop.is_set() and (go or not (shared and name == 'run') and longjob.allows(self.reg.job, name, args, note) or self._ask(s, note))
         if ok and name in ('run', 'write_file', 'edit_file', 'delete_file') and s['undo'] is None:
             s['undo'] = undo.begin_folder(self.workspace, 'run') if name == 'run' else None
         s['no'] = not ok
@@ -621,6 +629,20 @@ class CloudAgent(Base):
 
 
 # ---------- Claude Code ----------
+_restricts = {}
+
+
+def restricts(aid):
+    """does the Claude Code on this Mac know --restricted? Asked once for each version of the program"""
+    p = find(aid)
+    try: k = (os.path.realpath(p), os.stat(p).st_mtime_ns)
+    except (OSError, TypeError): return False
+    if k not in _restricts:
+        try: _restricts[k] = '--restricted' in subprocess.run([p, '--help'], capture_output=True, text=True, timeout=30, env=env(aid), stdin=subprocess.DEVNULL).stdout
+        except (OSError, subprocess.SubprocessError): return False
+    return _restricts[k]
+
+
 CLAUDE_TOOLS = 'Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,Skill'
 CLAUDE_NAMES = {'Bash': ('run', 'command'), 'Read': ('read_file', 'file_path'), 'Write': ('write_file', 'file_path'), 'Edit': ('edit_file', 'file_path'),
                 'WebSearch': ('web_search', 'query'), 'WebFetch': ('fetch_url', 'url'), 'Glob': ('search_files', 'pattern'), 'Grep': ('search_files', 'pattern'), 'Skill': ('use_skill', 'skill')}
@@ -653,6 +675,8 @@ class ClaudeAgent(CloudAgent):
         return n, args
 
     def turn(self, text):
+        shared = self.reg.shared()
+        if shared and not restricts(self.aid): raise Failed('This version of Claude Code can\'t be kept to one folder, and that is needed when you work with a friend. Update Claude Code, then try again.')
         self.key = secrets.token_urlsafe(24); fd, conf = tempfile.mkstemp(prefix='ask-', suffix='.json', dir=SUPPORT)      # mkstemp: only this user can read it
         with os.fdopen(fd, 'w') as fh:
             json.dump({'mcpServers': {'karg': {'type': 'http', 'url': f'http://127.0.0.1:{self.port}/api/agent/ask', 'headers': {'X-KARG-Ask': self.key}, 'timeout': 86400000}}}, fh)
@@ -663,7 +687,9 @@ class ClaudeAgent(CloudAgent):
         want = self.choice() or ('default' if self.chose else ''); self.chose = bool(self.choice())
         if want: cmd += ['--model', want]
         self.using = model_name(self.aid, self.choice()) if self.choice() else ''
-        proc = self.proc = Lines(cmd, self.workspace); until = None; parts = False; asked = self.session
+        if shared:                                      # shared with a friend: Claude Code itself keeps its file tools to this folder, and reads none of the person's own instructions, memory or skills
+            cmd += ['--restricted']; cmd[cmd.index('--tools') + 1] = CLAUDE_TOOLS.replace(',Skill', '')
+        proc = self.proc = Lines(cmd, self.workspace, more={'CLAUDE_CODE_DISABLE_CLAUDE_MDS': '1', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY': '1'} if shared else None); until = None; parts = False; asked = self.session
         try:
             proc.write(text); proc.end_input()          # over the pipe, so the message is not in the list of running programs
             while (m := self.next(proc)) is not None:

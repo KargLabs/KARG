@@ -19,7 +19,7 @@ SUPPORT = os.path.expanduser('~/Library/Application Support/KARG')
 TESTING = '__compiled__' not in globals()      # the shipped app takes no server, key or file from outside
 FILE = TESTING and os.environ.get('KERN_LICENSE_FILE') or os.path.join(SUPPORT, 'license.json')
 FREE_MODEL = 'qwen36-35b'
-APP_VERSION = '0.6.2'
+APP_VERSION = '0.7.3'
 UA = f'KARG/{APP_VERSION}'
 
 

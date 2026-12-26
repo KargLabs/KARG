@@ -211,7 +211,7 @@ def _rel(path, folder):
 def _events(chat, folder, tool, res, undo, t, now=True):
     """the lines for one finished step. now: False when read from an older chat, so today's file may not be the one it left"""
     name = tool.get('name'); args = tool.get('args') or {}; ok = bool(res.get('ok')); text = str(res.get('text') or ''); base = {'c': chat, 't': int(t), 'n': str(res.get('id') or '')}
-    if text == 'Denied' or name not in ('write_file', 'edit_file', 'run', 'make_design'):
+    if text == 'Denied' or name not in ('write_file', 'edit_file', 'run', 'make_design', 'make_picture'):
         return []
     def line(k, path):
         x = {'k': k, **base, 'p': _rel(path, folder)}

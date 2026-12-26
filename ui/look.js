@@ -2,7 +2,8 @@
 // localStorage would forget it, because KARG's address changes with every start. The pictures are in ui/look: the picture, a small soft
 // copy of it that the glass panels show (much cheaper than blurring live), and a dot for the buttons.
 const root = document.documentElement;
-const SCENES = [['waves', 'Red waves'], ['silk', 'Red and blue silk'], ['trails', 'Light trails'], ['sky', 'Sky']];
+const SCENES = [['waves', 'Red waves'], ['silk', 'Red and blue silk'], ['trails', 'Light trails'], ['sky', 'Sky'], ['black', 'Plain black'], ['cream', 'Plain cream'], ['navy', 'Plain navy blue']];
+const PLAIN = { black: '#000', cream: '#f3e8d2', navy: '#0f2145' }, FITS = { trails: 'dark', black: 'dark', navy: 'dark', cream: 'light' };      // what each looks best in; the switch still changes it
 function lookSet(bg, theme) {
   root.dataset.bg = bg; root.dataset.theme = theme; lookDraw(); post('/api/look', { bg, theme });
 }
@@ -47,8 +48,8 @@ async function ownRemove() { const r = await post('/api/look/own', {}); if (r &&
 function ownTake(r) { root.style.cssText = r.style; root.dataset.bg = r.bg; lookDraw(); if (pageNow === 'settings') showPage('settings'); }
 SCENES.forEach(([id, name]) => {
   const b = $('dots').appendChild(el('button', '', '<i></i>')); b.type = 'button'; b.dataset.bg = id; b.title = name; b.setAttribute('aria-label', name);
-  b.firstChild.style.backgroundImage = `url(look/${id === 'sky' ? 'sky-day' : id}-dot.jpg)`;
-  b.onclick = () => lookSet(id, id === 'trails' ? 'dark' : root.dataset.theme);      // light trails are made for the dark
+  if (PLAIN[id]) b.firstChild.style.backgroundColor = PLAIN[id]; else b.firstChild.style.backgroundImage = `url(look/${id === 'sky' ? 'sky-day' : id}-dot.jpg)`;
+  b.onclick = () => lookSet(id, FITS[id] || root.dataset.theme);
 });
 const ownDot = $('dots').appendChild(el('button', 'own', '<i><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 5v10M5 10h10"/></svg></i>')); ownDot.type = 'button'; ownDot.dataset.bg = 'own';
 ownDot.onclick = () => ownThere() && root.dataset.bg !== 'own' ? lookSet('own', root.dataset.theme) : ownPick();

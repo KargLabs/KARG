@@ -3,8 +3,8 @@ let hasBrand = null;
 fetch('/api/brand?token=' + encodeURIComponent(TOKEN)).then((r) => r.json()).then((d) => { hasBrand = !!Object.values(d.brand || {}).some(Boolean); }).catch(() => {});
 
 function designCard(toolEl, ev) {
-  const site = ev.files.find((f) => /index\.html$/.test(f)), pics = ev.files.filter((f) => /\.png$/.test(f) && !/\/images\//.test(f)), pdf = ev.files.find((f) => /\.pdf$/.test(f));
-  const main = site || pics[0] || ev.file, name = main.split('/').slice(-2)[0], c = el('div', 'filecard design');
+  const site = ev.files.find((f) => /index\.html$/.test(f)), pics = ev.files.filter((f) => /\.(png|jpg)$/.test(f) && !/\/images\//.test(f)), pdf = ev.files.find((f) => /\.pdf$/.test(f));
+  const main = site || pics[0] || ev.file, name = main.split('/').slice(ev.painted ? -1 : -2)[0], c = el('div', 'filecard design');
   const strip = c.appendChild(el('div', 'dstrip' + (site ? ' site' : pics.length > 1 ? ' many' : '')));
   (site ? [ev.preview] : pics).filter(Boolean).forEach((p, i) => {
     const b = el('button', 'dpic'), im = el('img'); b.type = 'button'; b.setAttribute('aria-label', site ? 'Open the website' : `Look at picture ${i + 1}`);
@@ -18,7 +18,8 @@ function designCard(toolEl, ev) {
   add(site ? 'Open website' : 'Open', () => fileAct('openFile', main));
   if (pdf) add('Open PDF', () => fileAct('openFile', pdf));
   if (native) add('Show in Finder', () => fileAct('revealFile', main));
-  if (hasBrand === false) add('Use my logo and colors', openBrand);
+  if (ev.painted) add('Save a copy', () => fileAct('saveCopy', main));
+  if (hasBrand === false && !ev.painted) add('Use my logo and colors', openBrand);
   if (ev.check && ev.check.length) {
     const w = c.appendChild(el('div', 'dcheck', '<b>Check these before you use it.</b> You did not mention them, so the model may have made them up.<ul></ul>'));
     ev.check.forEach((t) => { w.querySelector('ul').appendChild(el('li')).textContent = t; });

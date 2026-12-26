@@ -7,24 +7,25 @@ const LEVELS = [
 const pmenu = $('perm-menu');
 let perm = { level: 'ask', known: false }, permLocked = false;
 const PERM_ALL = 'Full access is on, so commands run without asking, whatever you choose here. Abliterated models still ask.';      // under the forms of a task and a goal
-function permNow() { return permLocked ? 'ask' : perm.level; }
+const permHeld = () => permLocked || typeof friendKept === 'function' && friendKept();               // what always asks, whatever was chosen
+function permNow() { return permHeld() ? 'ask' : perm.level; }
 function permSet(p) { if (p) perm = { level: p.level, known: p.known }; permDraw(); }
 function permStrict(on) { permLocked = !!on; permDraw(); }
 function permDraw() {
   const [id, name, , mark] = LEVELS.find((l) => l[0] === permNow()) || LEVELS[0], b = $('perm');
   $('perm-name').textContent = name; $('perm-mark').setAttribute('d', mark); b.dataset.level = id;
-  b.title = permLocked ? 'Abliterated models always ask first' : 'Choose what KARG does without asking'; b.setAttribute('aria-label', `Permissions: ${name}`);
+  b.title = permHeld() ? permLocked ? 'Abliterated models always ask first' : 'A chat shared with a friend always asks first' : 'Choose what KARG does without asking'; b.setAttribute('aria-label', `Permissions: ${name}`);
 }
 function openPerm() {
   pmenu.hidden = false; $('perm').setAttribute('aria-expanded', 'true'); pmenu.innerHTML = '';
   pmenu.appendChild(el('div', 'grp')).textContent = 'Permissions';
   LEVELS.forEach(([id, name, text]) => {
     const on = id === permNow(), b = pmenu.appendChild(el('button', 'two', `<span class="tick">${on ? '✓' : ''}</span><span class="txt"><span class="t"></span><span class="d"></span></span>`));
-    b.type = 'button'; b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(on)); b.disabled = permLocked && !on;
+    b.type = 'button'; b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(on)); b.disabled = permHeld() && !on;
     b.querySelector('.t').textContent = name; b.querySelector('.d').textContent = text;
     b.onclick = () => { closePerm(); $('perm').focus(); if (!on) permPick(id); };
   });
-  pmenu.appendChild(el('div', 'empty-note')).textContent = permLocked ? 'Abliterated models always ask first. Your choice for the other models is kept.' : 'KARG remembers this for every chat. Abliterated models always ask first.';
+  pmenu.appendChild(el('div', 'empty-note')).textContent = permHeld() ? permLocked ? 'Abliterated models always ask first. Your choice for the other models is kept.' : 'A chat you share with a friend always asks first. Your choice for your other chats is kept.' : 'KARG remembers this for every chat. Abliterated models always ask first.';
   (pmenu.querySelector('[aria-checked="true"]') || pmenu.querySelector('button')).focus();
 }
 function closePerm() { pmenu.hidden = true; $('perm').setAttribute('aria-expanded', 'false'); }

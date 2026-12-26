@@ -7,6 +7,7 @@ One Mac app for all your AI. KARG works with your own Claude, Antigravity, Copil
 - **Build an agent:** give a model a name and a short role, and have several work on a chat in turn.
 - **Objectives and the Arena:** group chats and tasks under a larger goal, and see which agent is working on what.
 - **Persistent mode:** give an objective a goal, and your agents plan, work and test until it is done, you stop them, or they reach a limit you set.
+- **Work with a friend:** share one objective. Each of you has your own agents on your own Mac, and you both see one output chat. One of you needs the paid plan.
 - **Shared history:** your AI apps can look up past chats made in the others. Each app stays off until you connect it.
 - **KARG 35B:** a free model that runs on your Mac in about 1.7 GB of memory. It is a 17.5 GB download.
 - **Phone control (paid):** see your agents, write to them, allow a command and stop them from your phone. It goes through KARG's own relay, which is not in this repository.
@@ -14,9 +15,7 @@ One Mac app for all your AI. KARG works with your own Claude, Antigravity, Copil
 - **Also:** files with Undo, web search, a built-in browser, websites and graphics, and your own Ollama or LM Studio models.
 
 ## Install it
-The installer is version 0.6.0. This source is version 0.6.2, with a new look and fixes that are not in the installer yet. To get those now, build KARG yourself (below).
-
-Download [KARG-0.6.0.dmg](https://github.com/KargLabs/KARG/releases/latest/download/KARG-0.6.0.dmg), open it, and drag KARG to Applications. You need a Mac with an Apple chip and macOS 14 or newer.
+Download [KARG-0.7.3.dmg](https://github.com/KargLabs/KARG/releases/latest/download/KARG-0.7.3.dmg), open it, and drag KARG to Applications. You need a Mac with an Apple chip and macOS 14 or newer.
 
 ## Build it
 You need a Mac with an Apple chip, macOS 14 or newer, Xcode's Command Line Tools and Python 3.12 or newer. Node.js 22.15 or newer adds shared history.
@@ -39,6 +38,7 @@ Then open `dist/KARG.app`. `./build.sh --mock` builds the window with a stand-in
 - **Your AI accounts:** what you send goes to that company, under your account with it. KARG uses the company's own program and doesn't hold your password.
 - **Setting up the 35B:** the model comes from [its page on Hugging Face](https://huggingface.co/Karglabs/KARG-35B). KARG's server gets a scrambled ID for your Mac and the app version, then sends a pass that lasts 90 days. It is renewed while you are online.
 - **Phone control:** only if you connect a phone. Messages are encrypted between your Mac and your phone, so the relay can't read them.
+- **Working with a friend:** only if you share an objective. The friend gets its goal and parts, its output chat, the names and roles of its agents, and the documents you switch on. All of it is encrypted between your two Macs, so the relay can't read it.
 - **Shared history:** kept in `~/.karg-trace` on your Mac. An app you connect can read it, and a cloud app sends what it looks up to its company.
 
 ## Where things are

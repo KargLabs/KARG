@@ -143,7 +143,7 @@ def push_ticket(key, endpoint, site):
 
 # ---------- a chat, the way the phone shows it ----------
 VERB = {'run': 'Ran a command', 'Bash': 'Ran a command', 'write_file': 'Wrote a file', 'edit_file': 'Changed a file', 'delete_file': 'Deleted a file', 'read_file': 'Read a file', 'web_search': 'Searched the web',
-        'fetch_url': 'Read a web page', 'make_design': 'Made a design'}
+        'fetch_url': 'Read a web page', 'make_design': 'Made a design', 'make_picture': 'Made a picture'}
 
 
 def clip(t, n=LONG): t = str(t or ''); return t if len(t) <= n else t[:n] + '… (the rest is on your Mac)'
@@ -164,7 +164,7 @@ def lines(events, who='KARG'):
             m = next((m for m in reversed(out) if m['w'] == 'step' and m.get('id') == e.get('id')), None)
             if m and k == 'approval': m['did'], m['t'] = m['t'], 'Waiting for your OK'
             elif m and 'did' in m: m['t'] = 'Not allowed' if e.get('text') == 'Denied' else m.pop('did')
-        elif k == 'result': out.append({'w': 'ai', 'n': str(e.get('who') or 'Result'), 't': str(e.get('text') or '')})
+        elif k in ('result', 'friend'): out.append({'w': 'ai', 'n': str(e.get('who') or 'Result'), 't': str(e.get('text') or '')})
         elif k == 'cover': out.append({'w': 'ai', 'n': n, 't': str(e.get('text') or '')})
         elif k in ('notice', 'error'): out.append({'w': 'note', 't': clip(e.get('text'), 600)})
         elif k == 'question': out.append({'w': 'note', 't': 'KARG asked for your OK and went on with something else.'})
@@ -713,7 +713,7 @@ class Host:
                     s['busy'] = True; g['agent'].stop.clear(); threading.Thread(target=g['run_send'], daemon=True).start()
 
 
-SHOWS = {'question', 'answered', 'goal', 'goal_step', 'goal_end', 'text', 'tool', 'approval', 'notice', 'error', 'user', 'done', 'switch', 'result', 'idle', 'chat', 'waiting', 'phone_answer', 'library', 'hello', 'status', 'ready', 'blocked', 'cover'}
+SHOWS = {'question', 'answered', 'goal', 'goal_step', 'goal_end', 'text', 'tool', 'approval', 'notice', 'error', 'user', 'done', 'switch', 'result', 'friend', 'idle', 'chat', 'waiting', 'phone_answer', 'library', 'hello', 'status', 'ready', 'blocked', 'cover'}
 
 
 def begin(g):

@@ -16,7 +16,7 @@ function picNodes(o) {
         const doing = on && { plan: 'Plans the work', check: 'Tests everything', join: 'Puts the parts together', final: 'Writes the final result' }[L.kind], add = (state, text) => n.work.unshift({ state, text, output: true });
         if (on) { n.ai = L.ai && L.ai !== n.name ? L.ai.startsWith(n.name + ', ') ? L.ai.slice(n.name.length + 2) : L.ai : ''; add('working', doing || g.next || 'Works on the next part'); }
         else if (ask) add('waiting', ask.preview || 'Needs your OK');
-        else if (g.state === 'done') { if (last || n === lead) add('done', n === lead ? 'Final result' : last.text); }
+        else if (g.state === 'done') { if (last || n === lead) add('done', n === lead && !(g.guest && last) ? 'Final result' : last.text); }
         else if (g.state !== 'working' && (open || n === lead)) add('stopped', open ? open.text : 'Leads the team');
         else if (open) add('next', open.text); else if (last) add(last.did === null ? 'failed' : 'done', last.text); else if (n === lead) add('next', 'Leads the team');
         n.goal = n.work[0] && n.work[0].output;

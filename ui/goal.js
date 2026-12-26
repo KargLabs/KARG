@@ -7,19 +7,21 @@ const goalDo = async (what, o, more) => { const r = await arenaDo('goal/' + what
 
 // how a goal is going: the words for it, and whether it works, waits or rests
 function goalNow(o) {
-  const g = o.goal, live = g.state === 'working', wait = live && g.wait > Date.now() / 1000, stuck = live && !g.live && !g.held && !wait && !!g.asks.length, all = g.checks.length && g.checks.every((c) => c.state === 'passed'), L = g.live || {};
+  const g = o.goal, pal = g.share && !g.live && g.kind === 'wait' && g.friend, live = g.state === 'working', wait = live && g.wait > Date.now() / 1000, stuck = live && !g.live && !g.held && !wait && !!g.asks.length, all = g.checks.length && g.checks.every((c) => c.state === 'passed'), L = g.live || {};
   const doing = { plan: 'plans the work', do: g.improving ? 'improves it' : 'works on the next part', check: 'tests the checks', join: 'puts the parts together', final: 'writes the final result' }[L.kind] || 'works';
-  const title = live ? wait ? 'Waiting for a cloud AI' : stuck ? 'Waiting for you' : g.held ? 'Paused while you use KARG' : 'Working' : g.state === 'done' ? 'Done. All checks passed' : g.state === 'limit' ? (g.why === 'steps' ? 'Stopped at your cloud AI limit' : 'Stopped at your time limit') : 'Stopped';
-  const text = (!live ? { done: `${g.tester ? `Your agent ${g.tester}` : 'KARG'} tested each one. Try it yourself too.`, limit: 'Everything so far is saved. It can go on from here.', stopped: g.why || 'Everything so far is saved. Continue picks up from here.' }[g.state]
-    : wait ? `It goes on at ${goalWhen(g.wait)}. Everything so far is saved.` : stuck ? 'The other parts are done or need your answer first.' : g.held ? 'It goes on 3 minutes after you are done, or when you press Go on now.'
+  const title = live ? wait ? 'Waiting for a cloud AI' : stuck ? 'Waiting for you' : pal ? `Waiting for ${pal}’s team` : g.held ? 'Paused while you use KARG' : 'Working' : g.state === 'done' ? g.guest ? 'Done' : 'Done. All checks passed' : g.state === 'limit' ? (g.why === 'steps' ? 'Stopped at your cloud AI limit' : 'Stopped at your time limit') : 'Stopped';
+  const text = (!live ? { done: g.guest ? `${g.friend}’s team put it together and tested it.` : `${g.tester ? `Your agent ${g.tester}` : 'KARG'} tested each one. Try it yourself too.`, limit: 'Everything so far is saved. It can go on from here.', stopped: g.why || 'Everything so far is saved. Continue picks up from here.' }[g.state]
+    : wait ? `It goes on at ${goalWhen(g.wait)}. Everything so far is saved.` : stuck ? 'The other parts are done or need your answer first.' : pal ? 'Your team’s parts are done. It goes on when theirs are.' : g.held ? 'It goes on 3 minutes after you are done, or when you press Go on now.'
       : L.kind ? `${L.who} ${doing}, with ${L.ai}.${L.kind === 'do' && g.next ? ` This part: ${g.next}` : ''}` : 'It starts when KARG has finished what it is doing.') + (g.improving && live && all ? ' All checks passed. It keeps improving until you stop it or it reaches a limit.' : '');
   return { live, stuck, spin: live && !!g.live, title, text, tone: live && g.live ? 'working' : g.state === 'done' ? 'done' : g.state === 'limit' || stuck ? 'waiting' : 'idle' };
 }
 // the buttons of a goal, next to the name of its objective; box is where its form opens
 function goalActs(o, acts, box) {
-  const g = o.goal, btn = (text, go, main, k) => { const b = el('button', 'btn' + (main ? ' primary' : '')); b.type = 'button'; b.textContent = text; b.dataset.k = k || `goal-${text}:${o.id}`; b.onclick = async () => { b.disabled = true; await go(b); b.disabled = false; }; acts.appendChild(b); };
+  const g = o.goal, theirs = o.share && o.share.state === 'on' && o.share.role === 'guest', btn = (text, go, main, k) => { const b = el('button', 'btn' + (main ? ' primary' : '')); b.type = 'button'; b.textContent = text; b.dataset.k = k || `goal-${text}:${o.id}`; b.onclick = async () => { b.disabled = true; await go(b); b.disabled = false; }; acts.appendChild(b); };
+  if (!g && theirs) return;
   if (!g) { btn('Work until it’s done', (b) => goalOpen(o, box, b), true, 'goal:' + o.id); return; }
-  const n = goalNow(o); if (n.live) { if (g.held || n.stuck) btn('Go on now', () => goalDo('go', o), true); btn('Stop', () => goalDo('stop', o)); return; }
+  const n = goalNow(o); if (n.live) { if (g.held || n.stuck) btn('Go on now', () => goalDo('go', o), true); btn(theirs ? 'Pause my team' : 'Stop', () => goalDo('stop', o)); return; }
+  if (theirs) { if (g.state === 'stopped') btn('Continue', () => goalDo('go', o), true); return; }
   if (g.state === 'done') btn('Keep improving', () => goalDo('improve', o)); else if (g.state === 'limit' && g.why !== 'steps') btn('Give it 4 more hours', () => goalDo('extend', o), true); else if (g.state === 'stopped') btn('Continue', () => goalDo('go', o), true);
   btn('Change', (b) => goalOpen(o, box, b));
 }
@@ -71,7 +73,7 @@ function goalOpen(o, box, by) {
     <div class="inline"><label>Time limit<select name="hours"><option value="2">2 hours</option><option value="8">8 hours</option><option value="24">1 day</option><option value="72">3 days</option></select></label>
       <label>Cloud AI limit<select name="steps"><option value="0">None, stay on this Mac</option><option value="20">20 steps</option><option value="40">40 steps</option><option value="100">100 steps</option></select></label>
       <label>Commands<select name="ask"><option value="risky">Ask about risky ones</option><option value="every">Ask about every one</option></select></label></div>
-    ${perm.level === 'full' ? `<p class="hint">${PERM_ALL}</p>` : ''}
+    ${perm.level === 'full' && !o.share ? `<p class="hint">${PERM_ALL}</p>` : ''}
     <p class="hint to" role="status"></p>
     <label class="more"><span class="sw"><input name="more" type="checkbox"><i></i></span><span><b>Keep improving after it's done</b><span class="hint">Goes on until you stop it or it reaches a limit.</span></span></label>
     <p class="err" role="alert" hidden></p>

@@ -27,9 +27,9 @@ def folder_problem(ws):
     """why this folder is too broad to lock to, or None"""
     w = os.path.realpath(ws); home = os.path.realpath(os.path.expanduser('~'))
     if _under(home, w) or w in ('/', '/Users', '/Volumes', '/private', '/tmp', '/private/tmp'):
-        return 'The folder is too broad for Abliterated mode. Pick a smaller folder, not your whole home folder or disk.'
+        return 'The folder is too broad to lock KARG to it. Pick a smaller folder, not your whole home folder or disk.'
     if _under(w, os.path.join(home, 'Library')) or any(_under(w, os.path.join(home, x)) for x in ('.ssh', '.config', '.aws', '.gnupg')):
-        return 'That folder holds private system files, so Abliterated mode can\'t use it. Pick another folder.'
+        return 'That folder holds private system files, so KARG can\'t use it here. Pick another folder.'
     return None
 
 
@@ -40,7 +40,7 @@ def check_path(p, ws):
         raise PermissionError(bad)
     r = os.path.realpath(p)
     if not _under(r, os.path.realpath(ws)):
-        raise PermissionError('that is outside the folder the person picked. In Abliterated mode KARG can only use that folder.')
+        raise PermissionError('that is outside the folder of this chat. KARG can only use that folder here.')
     return r
 
 
@@ -51,7 +51,7 @@ def check_url(url):
     except OSError:
         raise PermissionError('that site could not be found')
     if any(not ipaddress.ip_address(i).is_global for i in ips):
-        raise PermissionError('that address is on this Mac or its local network, which Abliterated mode does not open')
+        raise PermissionError('that address is on this Mac or its local network, which KARG does not open here')
 
 
 # ---------- reading the web: on from the start and never asks, unless it would send something private or open this network ----------
@@ -113,7 +113,7 @@ def sandboxed(command, ws):
     if bad:
         raise PermissionError(bad)
     if not os.path.exists(SANDBOX):
-        raise PermissionError('this Mac can\'t lock commands to a folder, so Abliterated mode does not run them')
+        raise PermissionError('this Mac can\'t lock commands to a folder, so KARG does not run them here')
     tmp = tempfile.mkdtemp(prefix='karg-', dir='/private/tmp')
     env = {'PATH': '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin', 'HOME': os.path.realpath(ws), 'TMPDIR': tmp,
            'LANG': os.environ.get('LANG', 'en_US.UTF-8'), 'USER': os.environ.get('USER', '')}     # no keys or tokens from KARG's own environment

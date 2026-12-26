@@ -80,7 +80,7 @@ def emit(ev):
     if ev.get('type') == 'done' and halt.is_set(): ev['stopped'] = True                       # the person pressed Stop (arena.py)
     for f_ in [ev.get('file')] + (ev.get('files') or []):
         if f_: written.add(os.path.realpath(f_))
-    if ev.get('type') in ('text', 'tool', 'tool_result', 'approval', 'notice', 'error', 'user', 'done', 'first_read', 'speed', 'cover', 'blocked', 'undone', 'switch', 'result', 'question', 'goal_step', 'goal_end'):
+    if ev.get('type') in ('text', 'tool', 'tool_result', 'approval', 'notice', 'error', 'user', 'done', 'first_read', 'speed', 'cover', 'blocked', 'undone', 'switch', 'result', 'friend', 'question', 'goal_step', 'goal_end'):
         history.append(ev)
     if ev.get('type') == 'tool':
         steps[ev.get('id')] = ev
@@ -143,7 +143,9 @@ def get_reg():
     global reg
     if reg is None:
         from registry import Registry
-        reg = Registry(settings['workspace'], log_action, emit); reg.level = permission()['level']
+        reg = Registry(settings['workspace'], log_action, emit); reg.level = permission()['level']; reg.set_shared(with_friend)
+        import pictures
+        reg.builtin.pictures = pictures.server(settings)
     return reg
 
 
@@ -315,8 +317,14 @@ def goes_out():
     ms = members(); return bool(team.companies(ms, rank_list())) if ms else cloud.is_cloud(state.get('model'))
 
 
+def with_friend():
+    """the open chat is shared with a friend, or was: it keeps to its own folder (friends.py)"""
+    import friends
+    return friends.locked((current['chat'] or {}).get('id'))
+
+
 def seat_key(real):
-    out = goes_out(); return (real, handoff.allowed(real) and not out, out)
+    out = goes_out(); us = with_friend(); return (real, handoff.allowed(real) and not out and not us, out, us)
 
 
 def take_seat(real, note=None):
@@ -382,7 +390,8 @@ def out_of(aid, pick=None):
 
 def next_for(m):
     """who goes on for this agent now: another AI, KARG's own model, or None"""
-    b = rank_list()['backup']; real = next((a for a in takers(m) if not out_of(a) and cloud.status(a)['state'] == 'ready'), None) or (b if backup_ok(b) else None)
+    import friends
+    b = rank_list()['backup']; real = next((a for a in takers(m) if not out_of(a) and (friends.may(a) or not with_friend()) and cloud.status(a)['state'] == 'ready'), None) or (b if backup_ok(b) else None)
     return 'mock' if A.mock and real == 'kern' else real
 
 
@@ -534,7 +543,16 @@ def make_agent(choice, tools_ready=None):
         a = Agent(m, emit, settings['workspace'], os.path.join(SUPPORT, 'actions.log'), r)
     a.inbox = inbox; a.prepare = prepare
     a.handoff = handoff.start_note if r.trace_ok else None
+    if choice != 'mock' and choice not in (settings.get('met_models') or []): a.first = lambda: first_time(choice)
     return a
+
+
+FIRST = 'The first question to a local model might take a few minutes, because it reads KARG\'s instructions first. After that it gets faster.'
+
+
+def first_time(choice):
+    """said once for each local model, right under the first question"""
+    settings['met_models'] = [*(settings.get('met_models') or []), choice][-200:]; save_settings(); emit({'type': 'notice', 'text': FIRST})
 
 
 def rank_list():
@@ -551,7 +569,10 @@ def backup_ok(c):
 
 
 def best():
-    got = cloud.pick(rank_list(), settings.get('cloud_limits') or {}, backup_ok)
+    import friends
+    rk = rank_list()
+    if with_friend(): rk = {**rk, 'off': [a for a in rk['order'] if a in rk['off'] or not friends.may(a)]}
+    got = cloud.pick(rk, settings.get('cloud_limits') or {}, backup_ok)
     return 'mock' if A.mock and got == 'kern' else got
 
 
@@ -660,6 +681,8 @@ def go_on():
 def put_in(real, note=None):
     """the next agent takes the place of the one that answered. The old one is ended first: nothing of it runs on"""
     global agent
+    import friends
+    if with_friend() and not friends.may(real): raise ValueError(friends.cant(model_label(real)))
     keep_session(); old, agent = agent, None; was_cloud = getattr(old, 'cloud', False) is True
     if old is not None:
         try: old.m.close()
@@ -691,7 +714,7 @@ def put_in(real, note=None):
     r.private = strict and r.out.any
     if agent.gate: agent.gate.new_chat([h.get('text') or '' for h in history if h.get('type') == 'user'])
     if strict: folder_notice(settings['workspace'])
-    if key[2] or history: agent.handoff = None
+    if key[2] or key[3] or history: agent.handoff = None
     if current['chat'] and history: current['chat']['mixed'] = True      # more than one model wrote in it: opened again from what the window shows
     set_active(real); use_preset(settings.get('preset'))
     if cc is not None: cc['live'] = None; get_session()
@@ -833,7 +856,7 @@ def boot_now():
     try:
         t = time.time()
         agent = make_agent(choice, tools_ready); m = agent.m
-        state.update(model=chosen, model_label=model_label(choice)); seat.update(key=(choice, r.trace_ok, cloud.is_cloud(chosen)), fresh=False); set_active(choice)
+        state.update(model=chosen, model_label=model_label(choice)); seat.update(key=(choice, r.trace_ok, cloud.is_cloud(chosen), False), fresh=False); set_active(choice)
         open_cloud(current['chat'])
         use_preset(settings.get('preset'))
         if not getattr(boot, 'sched', None):
@@ -938,7 +961,7 @@ def switch_now(choice):
 _saving = threading.Lock()
 
 
-LOOK = {'theme': ('light', 'dark'), 'bg': ('silk', 'waves', 'trails', 'sky', 'own')}      # the first of each is what a new KARG opens with
+LOOK = {'theme': ('light', 'dark'), 'bg': ('silk', 'waves', 'trails', 'sky', 'black', 'cream', 'navy', 'own'), 'side': ('on', 'off')}      # side = the details in Agent Tasks; the first of each is what a new KARG opens with
 
 
 def look(d=None):
@@ -1003,9 +1026,10 @@ def set_permission(b):
 
 def open_questions():
     """a goal's questions that the level now covers count as allowed. What an Abliterated model asked stays open"""
-    import goal
+    import arena, goal
+    with_ = {o['id'] for o in arena.load() if o.get('share')}      # shared with a friend: those questions stay the person's, at every level
     for oid, g in goal.load().items():
-        for a in goal.open_asks(g):
+        for a in goal.open_asks(g) if oid not in with_ else []:
             if a.get('strict', True): continue
             try: name, args = json.loads(a['key'])
             except (KeyError, TypeError, ValueError): continue
@@ -1148,9 +1172,10 @@ shared = {'note': '', 'next': None}      # what the agents are told about their 
 
 def share():
     """the documents of the open chat's objective, ready for whoever answers (arena.py). They are taken away again when the work ends"""
-    import arena
+    import arena, friends
     c = current['chat']; o = (arena.under('task', c['task']) if c.get('task') else arena.under('chat', c['id'])) if c else None
-    try: shared['note'] = arena.stage(o, settings['workspace'])
+    s = friends.of_chat((c or {}).get('id'))
+    try: shared['note'] = friends.note(s) + arena.stage(o, settings['workspace'], friends.docs_for(s) if s else None)
     except Exception as e:
         shared['note'] = ''; emit({'type': 'notice', 'text': f'The documents of the objective could not be shared with this chat: {e}'})
     return shared['note']
@@ -1170,7 +1195,7 @@ def collect(show=True):
         if show: emit(r)
         else: history.append(r)
     for h in history:
-        if h.get('type') == 'result': written.update(os.path.realpath(f) for f in h.get('files') or [])
+        if h.get('type') in ('result', 'friend'): written.update(os.path.realpath(f) for f in h.get('files') or [])
     return bool(new)
 
 
@@ -1180,7 +1205,7 @@ def news_of_results():
     try: collect()
     except Exception as e: log_action('results', {}, str(e))
     at = max((n for n, h in enumerate(history) if h.get('type') == 'done'), default=-1) + 1; out = goes_out(); at = max(at, cc['from']) if cc is not None else at
-    return [arena.say(h, 6000 if out else 1500) for h in history[at:] if h.get('type') == 'result' and not (out and h.get('home')) and (not h.get('looked') or get_reg().trace_ok)][-8:]
+    return [arena.say(h, 6000 if out else 1500) for h in history[at:] if h.get('type') == 'friend' and h.get('to') != 'friend' or h.get('type') == 'result' and not (out and h.get('home')) and (not h.get('looked') or get_reg().trace_ok)][-8:]
 
 
 def prepare(item):
@@ -1214,7 +1239,7 @@ def _prepare(item):
         except Exception as e:
             emit({'type': 'notice', 'text': str(e)})
     r.out.person(text or '')
-    emit({'type': 'user', 'id': item['id'], 'text': text, 'images': thumbs, 'files': [os.path.basename(p).split('-', 2)[-1] for p in paths if media.is_doc(p)],
+    emit({'type': 'user', 'id': item['id'], 'text': text, 'to': item.get('to') or None, 'images': thumbs, 'files': [os.path.basename(p).split('-', 2)[-1] for p in paths if media.is_doc(p)],
           'paths': [os.path.relpath(p, settings['workspace']) for p in paths]}); announce()
     if settings.get('learn') and text:                  # Learn as I go: kept on this Mac only
         try:
@@ -1290,12 +1315,22 @@ def _prepare(item):
     return before + text, page
 
 
+def tell_friend(mark, began, part='', who=None):
+    """in an output chat that is shared with a friend: what was answered since event `mark` goes there too (friends.py)"""
+    import friends
+    s = friends.of_chat((current['chat'] or {}).get('id')); new = history[mark:]
+    if not s or s['state'] != 'on' or halt.is_set(): return
+    ms = [h for h in new if h.get('type') == 'user']; names = [h.get('to_label') for h in new if h.get('type') == 'switch' and h.get('agent')]
+    try: friends.turned(s, new, began, who or (names[-1] if names else 'KARG'), part, bool(ms) and not any(h.get('to') == 'both' for h in ms))
+    except Exception as e: log_action('friends', {}, str(e)); emit({'type': 'notice', 'text': f'This could not be sent to {s["peer"]["name"]}: {e}'})
+
+
 def run_send():
     """answers what is in the inbox; messages sent meanwhile join it"""
     with run_lock:
-        state['busy'] = True
+        state['busy'] = True; mark = len(history); began = time.time()
         try:
-            answer()
+            answer(); tell_friend(mark, began)
         except Exception as e:
             emit({'type': 'error', 'text': str(e)})
         finally:
@@ -1412,7 +1447,7 @@ def goal_info(oid):
 
 def goal_act(what, b):
     """what the person does with a goal"""
-    import arena, goal
+    import arena, friends, goal
     oid = str(b.get('id') or ''); g = goal.get(oid)
     if not any(o['id'] == oid for o in arena.load()): raise ValueError('That objective is gone.')
     if what == 'info': return {'info': goal_info(oid)}
@@ -1424,11 +1459,12 @@ def goal_act(what, b):
     if state['phase'] != 'ready': raise ValueError('KARG is still starting. Try again in a moment.')
     other = goal.working()
     if other and other != oid: raise ValueError('KARG works on one goal at a time. Stop “' + next((o['name'] for o in arena.load() if o['id'] == other), 'the other one') + '” first.')
+    if what in ('start', 'improve') and g and g.get('guest') and g.get('share'): raise ValueError(f'This is {g["friend"]}\'s goal, so only {g["friend"]} can change it.')
     if what == 'start':
         if g and g['state'] == 'working': raise ValueError('Stop it first, then change the goal.')
         i = goal_info(oid)
         if i['to'] and b.get('steps') == 0 and not i['backup']: raise ValueError('KARG has no model of its own on this Mac to work with. Allow some cloud AI steps, or get a model first.')
-        goal.save(oid, {**b, 'to': i['to']})
+        goal.save(oid, {**b, 'to': i['to']}); friends.goal_again(oid)
     elif not g: raise ValueError('This objective has no goal yet.')
     elif what in ('go', 'extend', 'improve'):
         new = {'state': 'working', 'why': '', 'held': False, 'idle': 0, 'fails': 0, 'wait': 0, 'beat': time.time(), 'to': goal_info(oid)['to']}
@@ -1482,13 +1518,16 @@ def goal_wake():
 
 
 def goal_loop(oid):
-    import goal, library
+    import friends, goal, library
     try:
         while (g := goal.get(oid)) and g['state'] == 'working':
             if state['phase'] == 'error': break
             if agent is None or state['phase'] != 'ready' or (g['held'] and time.time() - used_at[0] < IDLE) or (g.get('wait') or 0) > time.time() or g['idle'] >= goal.IDLE and goal.open_asks(g):
                 if state['busy'] and goal_now['what']: goal_now['what'] = ''; free()
                 time.sleep(.5); continue
+            if goal.kind(g) == 'wait' or friends.coming(oid) and goal.kind(g) in ('join', 'check'):      # the friend's team has the parts that are left, or its files are on their way
+                if goal_now['what']: goal_now['what'] = ''; free()
+                goal.put(oid, beat=time.time()); time.sleep(.5); continue
             if state['busy'] and not goal_now['what']:            # the person's own message, or a task: they go first
                 time.sleep(.3); continue
             if (due := library.due_tasks()):                      # agent tasks keep their times
@@ -1536,7 +1575,7 @@ def goal_clock(oid, end):
 
 def goal_step(oid):
     """one step: a plan, one part of the work, or a test. Saved before the next one starts"""
-    import goal
+    import friends, goal
     with run_lock:
         g = goal.get(oid)
         if not g or g['state'] != 'working' or g['held']: return
@@ -1547,7 +1586,7 @@ def goal_step(oid):
         real = goal_real(g, m)
         if real is None:
             goal.put(oid, state='limit', why='steps'); emit({'type': 'goal_end', 'state': 'limit', 'text': 'KARG used the cloud AI steps you allowed, and it has no model of its own on this Mac to go on with. Everything so far is saved.'}); return
-        goal_now.update(id=oid, cut='', what=k, since=0); state['goal'] = True; emit({'type': 'goal', 'on': True})
+        began = time.time(); mine = goal.part(g) if k == 'do' and not g['improving'] else None; goal_now.update(id=oid, cut='', what=k, since=0); state['goal'] = True; emit({'type': 'goal', 'on': True})
         try:
             begin_job({'task': None, 'goal': oid, 'allow': g['ask'] == 'risky', 'who': m['name'] if m else ''}); get_reg().keep_on = True
             said = [h['text'] for h in history[max((n for n, h in enumerate(history) if h.get('type') == 'goal_step'), default=len(history)):] if h.get('type') == 'user' and h.get('text')]
@@ -1586,6 +1625,8 @@ def goal_step(oid):
         text = goal_said(new); ok = {h.get('id') for h in new if h.get('type') == 'tool_result' and h.get('ok')}; ran = [h.get('name') for h in new if h.get('type') == 'tool' and h.get('id') in ok]
         g = goal.after(oid, k, text, len(ran), len([x for x in ran if x not in LOOKS]), not goes_out() or g['steps'] == 0, m)
         if not g: return
+        if k in ('do', 'join', 'final'): tell_friend(at + mark, began, (mine or {}).get('text') or '', m['name'] if m else 'KARG')
+        if mine: friends.part_done(oid, mine['id'] if 'id' in mine else '')
         if k == 'final' or g['state'] == 'done':
             emit({'type': 'goal_end', 'state': 'done', 'text': f'Done. All checks passed. {g.get("tester") or "KARG"} tested each one. Try it yourself too.' + (' KARG goes on improving it.' if g['state'] == 'working' else ''), 'files': goal_files(g['began'])})
         elif g['idle'] >= goal.IDLE and not goal.open_asks(g):
@@ -1741,7 +1782,7 @@ def run_task(t, manual=False):
 
 # ---------- the Arena view and objectives (arena.py) ----------
 def arena_view():
-    import arena
+    import arena, friends
     c = current['chat']; live = None
     j = get_reg().job if state['busy'] and reg else None; soon = j and j.get('task') and (c or {}).get('task') != j['task']        # its model is loading, its chat is not there yet
     if soon: live = {'chat': None, 'task': j['task'], 'team': j.get('team') or [], 'history': [], 'state': 'working', 'ai': '', 'who': (j.get('team') or [None])[0], 'on': True}
@@ -1753,7 +1794,9 @@ def arena_view():
         if m == 'rank': return {'name': 'Your ranking', 'ai': ''}
         return {'name': 'KARG', 'ai': model_label(rank_list()['backup']) if m == 'mac' else ai_label(main_model())}
     d = arena.view(live, label, plain)
-    for o in d['objectives']: o['goal'] = goal_view(o['id'])
+    st = friends.HUB.status() if friends.HUB else {}
+    for o in d['objectives']: o['goal'] = goal_view(o['id']); o['share'] = next((s for s in st.get('shares') or [] if s['oid'] == o['id']), None)
+    d['friends'] = {k: st.get(k) for k in ('offered', 'name', 'pro')}
     return d
 
 
@@ -1781,8 +1824,8 @@ def may_work(ids):
 
 def arena_ais(b):
     """who works on an objective. Its output chat, and so its goal, changes at once; new chats and tasks start with them. all: the ones there now change too"""
-    import arena, goal, library
-    oid = str(b.get('id')); ms = may_work(b.get('ids')); ids = [m['id'] for m in ms]; o = next((x for x in arena.load() if x['id'] == oid), None); c = current['chat']
+    import arena, friends, goal, library
+    oid = str(b.get('id')); ms = may_work(b.get('ids')); friends.fit(oid, ms); ids = [m['id'] for m in ms]; o = next((x for x in arena.load() if x['id'] == oid), None); c = current['chat']
     if not o: raise ValueError('That objective is gone.')
     if (goal.get(oid) or {}).get('state') == 'working': raise ValueError('Press Stop first, then choose who works on it. Continue picks up from there.')
     if state['phase'] != 'ready': raise ValueError('KARG is still starting. Try again in a moment.')
@@ -1809,7 +1852,7 @@ def arena_do(what, b):
     if what == 'ais': return arena_ais(b)
     if what.startswith('goal/'): return goal_act(what[5:], b)
     if what == 'remove':
-        import goal; oid = str(b.get('id')); goal.remove(oid); goal_cut(oid, 'stop'); arena.remove(b.get('id')); return {}
+        import friends, goal; oid = str(b.get('id')); friends.objective_gone(oid); goal.remove(oid); goal_cut(oid, 'stop'); arena.remove(b.get('id')); return {}
     if what == 'next': shared['next'] = b.get('objective') or None; return {}
     if what == 'folder': return {'path': arena.docs_folder(str(b.get('id')))}
     if what == 'undoc': arena.remove_doc(str(b.get('id')), b.get('name')); return {}
@@ -1934,12 +1977,16 @@ class H(BaseHTTPRequestHandler):
             return self._json(200, {**p, 'models': out, 'mac_gb': round(total / 2 ** 30) if total else 0, 'free_disk': res.get('storage'), 'license': license.status()})
         if u.path == '/api/phone':
             return self._json(200, phones.status() if phones else {'offered': False}) if self._authed(qs) else self._json(403, {'error': 'forbidden'})
+        if u.path == '/api/friends':
+            import friends
+            return self._json(200, friends.HUB.status() if friends.HUB else {'offered': False, 'shares': []}) if self._authed(qs) else self._json(403, {'error': 'forbidden'})
         if u.path == '/api/arena':
             return self._json(200, arena_view()) if self._authed(qs) else self._json(403, {'error': 'forbidden'})
         if u.path == '/api/agents':
             if not self._authed(qs):
                 return self._json(403, {'error': 'forbidden'})
-            return self._json(200, {'agents': [{**a, 'model_label': model_label(a['model']) + (f', {a["pick_name"]}' if a.get('pick_name') else ''), 'cloud': reach([a]), 'strict': safety.is_strict(a['model']), 'problem': usable(a)} for a in team.load()], 'team': crew_public(), 'most': team.MOST})
+            import friends
+            return self._json(200, {'agents': [{**a, 'model_label': model_label(a['model']) + (f', {a["pick_name"]}' if a.get('pick_name') else ''), 'cloud': reach([a]), 'strict': safety.is_strict(a['model']), 'problem': usable(a), 'friend': friends.may(a['model'])} for a in team.load()], 'team': crew_public(), 'most': team.MOST})
         if u.path == '/api/cloud/models':                    # the actual models of one AI, from the program itself. No message is sent
             if not self._authed(qs): return self._json(403, {'error': 'forbidden'})
             aid = (qs.get('id') or [''])[0]
@@ -2010,7 +2057,7 @@ class H(BaseHTTPRequestHandler):
             return self._json(404, {'error': 'not found'})
         b = open(f, 'rb').read()
         if path == 'index.html':                             # the person's background and light or dark, already there when the page is first drawn
-            k = look(); b = b.replace(b'<html lang="en">', f'<html lang="en" data-theme="{k["theme"]}" data-bg="{k["bg"]}" style="{own_style(o) if (o := own_look()) else ""}">'.encode(), 1)
+            k = look(); b = b.replace(b'<html lang="en">', f'<html lang="en" data-theme="{k["theme"]}" data-bg="{k["bg"]}" data-side="{k["side"]}" style="{own_style(o) if (o := own_look()) else ""}">'.encode(), 1)
         self.send_response(200); self.send_header('Content-Type', mimetypes.guess_type(f)[0] or 'application/octet-stream')
         self.send_header('Content-Length', str(len(b))); self.send_header('Cache-Control', 'no-store'); self.end_headers(); self.wfile.write(b)
 
@@ -2208,6 +2255,11 @@ class H(BaseHTTPRequestHandler):
             r.set_panel(body['name'], body.get('on', True)); return self._json(200, {'ok': True})
         if u.path in tool_ops:
             tool_ops[u.path](); return self._json(200, {'ok': True})
+        if u.path.startswith('/api/friends/'):
+            import friends
+            if not friends.HUB: return self._json(409, {'error': 'KARG is still starting. Try again in a moment.'})
+            try: return self._json(200, friends.api(u.path[13:], body))
+            except ValueError as e: return self._json(400, {'error': str(e)})
         if u.path.startswith('/api/arena/'):
             try: got = arena_do(u.path[len('/api/arena/'):], body)
             except ValueError as e: return self._json(400, {'error': str(e)})
@@ -2356,10 +2408,15 @@ class H(BaseHTTPRequestHandler):
             images = [i for i in (body.get('images') or []) if isinstance(i, dict)][:4]
             if not text and not images:
                 return self._json(409, {'error': 'empty'})
+            to = body.get('to') if body.get('to') in ('both', 'friend') else 'mine'; import friends; s = friends.of_chat((current['chat'] or {}).get('id')); s = s if s and s['state'] == 'on' else None
+            if s and to != 'mine':
+                try: friends.HUB.say(s, text, to, images)
+                except (ValueError, OSError) as e: return self._json(400, {'error': str(e)})
+                if to == 'friend': return self._json(200, {'ok': True})
             with inbox.lock:                                # one lock for "is KARG busy" and the inbox, so no message falls in between
                 if state['phase'] != 'ready':
                     return self._json(409, {'error': 'not ready'})
-                item = {'id': next(msg_ids), 'text': text, 'images': images}; was = state['busy']
+                item = {'id': next(msg_ids), 'text': text, 'images': images, 'to': to if s else None}; was = state['busy']
                 inbox.put(item)
                 if goal_now['run']: import goal; goal.put(goal_now['run'], idle=0)
                 if was:                                     # KARG reads it between two steps, or when this reply ends
@@ -2412,6 +2469,7 @@ if __name__ == '__main__':
     threading.Thread(target=boot, daemon=True).start()
     import phone
     phones = phone.begin(globals())
+    import friends; friends.begin(globals())
     parent = os.getppid()
     def orphan_watch():                                 # quit with the app, even if the app crashed
         while os.getppid() == parent:

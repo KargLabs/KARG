@@ -25,6 +25,7 @@ if [ ! -f build/KARG.icns ]; then
   iconutil -c icns build/KARG.iconset -o build/KARG.icns
 fi
 cp build/KARG.icns "$R/"
+V=$(sed -n "s/^APP_VERSION = '\(.*\)'/\1/p" backend/license.py)
 { echo "PYTHON=$ROOT/.venv/bin/python"; echo "ENGINE_DIR=$ROOT/engine"; if [ "${1:-}" = --mock ]; then echo "MOCK=1"; fi; } > "$R/kern.conf"
 cat > "$APP/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
@@ -35,8 +36,9 @@ cat > "$APP/Contents/Info.plist" <<P
   <key>CFBundleExecutable</key><string>KARG</string>
   <key>CFBundleIconFile</key><string>KARG</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.6.2</string>
+  <key>CFBundleShortVersionString</key><string>$V</string>
   <key>CFBundleVersion</key><string>8</string>
+  <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>KARG invite</string><key>CFBundleURLSchemes</key><array><string>karg</string></array></dict></array>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>KARG listens only while the microphone button is on, to type what you say.</string>

@@ -13,8 +13,9 @@ TOOL_ALIAS = {'search': 'web_search', 'web_search': 'web_search', 'websearch': '
               'fetch': 'fetch_url', 'open_url': 'fetch_url', 'fetch_url': 'fetch_url', 'read': 'read_file', 'read_file': 'read_file', 'list': 'list_dir',
               'ls': 'list_dir', 'list_dir': 'list_dir', 'write': 'write_file', 'write_file': 'write_file', 'create_file': 'write_file', 'save_file': 'write_file',
               'run': 'run', 'shell': 'run', 'bash': 'run', 'command': 'run', 'weather': 'quick', 'quick': 'quick', 'lookup': 'quick',
-              'make_design': 'make_design', 'design': 'make_design', 'make_image': 'make_design', 'create_image': 'make_design', 'generate_image': 'make_design', 'image_generator': 'make_design', 'image': 'make_design', 'create_design': 'make_design', 'make_website': 'make_design', 'create_website': 'make_design'}
-ARG_ALIAS = {'make_design': {'type': 'kind', 'text': 'content', 'words': 'content', 'markdown': 'content', 'title': 'name', 'style': 'look', 'colors': 'look'},
+              'make_picture': 'make_picture', 'generate_picture': 'make_picture', 'text_to_image': 'make_picture', 'make_design': 'make_design', 'design': 'make_design', 'make_image': 'make_design', 'create_image': 'make_design', 'generate_image': 'make_design', 'image_generator': 'make_design', 'image': 'make_design', 'create_design': 'make_design', 'make_website': 'make_design', 'create_website': 'make_design'}
+ARG_ALIAS = {'make_picture': {'description': 'prompt', 'content': 'prompt', 'text': 'prompt', 'size': 'shape', 'aspect_ratio': 'shape', 'filename': 'name', 'title': 'name'},
+             'make_design': {'type': 'kind', 'text': 'content', 'words': 'content', 'markdown': 'content', 'title': 'name', 'style': 'look', 'colors': 'look'},
              'web_search': {'q': 'query', 'search': 'query', 'text': 'query', 'keywords': 'query', 'search_query': 'query'},
              'fetch_url': {'link': 'url', 'href': 'url'}, 'read_file': {'file': 'path', 'filename': 'path', 'file_path': 'path'},
              'list_dir': {'dir': 'path', 'folder': 'path', 'directory': 'path'},
@@ -29,7 +30,7 @@ _OWN = (r'<tool_calls?>|<function=|<\|tool_calls?|\[TOOL_CALLS\]|<tool_use>|<[�
 _TAGS = re.compile(_OWN)
 # where a call begins inside a reply
 _MARK = re.compile(_OWN + r'|'
-                   r'```[ \t]*(?:json|tool_call|tool|tool_code|python)?[ \t]*\n?[ \t]*(?:[\[{]|(?:write_file|read_file|list_dir|web_search|fetch_url|run|quick|edit_file|make_design)\()|'
+                   r'```[ \t]*(?:json|tool_call|tool|tool_code|python)?[ \t]*\n?[ \t]*(?:[\[{]|(?:write_file|read_file|list_dir|web_search|fetch_url|run|quick|edit_file|make_design|make_picture)\()|'
                    r'(?:^|\n)[ \t]*\[?[ \t]*\{\s*"(?:name|tool|action|function|tool_name|tool_call|type)"\s*:', re.S)
 _LITERALS = ('<tool_call>', '<function=', '<|tool_call', '[TOOL_CALLS]', '<tool_use>', '<｜DSML', '< ｜ DSML', '<|DSML', '<invoke name=', '<function_calls>', '<minimax:tool_call>', '<｜tool▁call')
 

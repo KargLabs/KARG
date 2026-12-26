@@ -40,6 +40,10 @@ BROWSER = ('browser_navigate opens a page in KARG\'s in-app browser, a panel bes
 
 DESIGN = 'For an image, website, post, flyer, logo or any graphic call make_design (kind=brand saves their colors and logo); no HTML unless they ask for code. It draws only words, shapes and colors. For a photo, cartoon or drawing of something, say you can\'t and offer a post with words. A logo is letters and shapes: make it, and say so if they wanted a symbol.\n'
 
+NO_PHOTO = 'For a photo, cartoon or drawing of something, say you can\'t and offer a post with words. '
+PICTURES = ('make_picture paints a photo, drawing, cartoon or scene of anything: use it when the person wants to see a thing, person, animal or place, and write the prompt yourself. '
+            'Use make_design when it is mainly words and layout (flyer, post, logo, menu, website).\n')
+
 
 def can(reg):
     if not reg.strict:
@@ -61,7 +65,7 @@ def intro(workspace, reg):
             'do first; for simple questions (weather, time, math, conversions, quick facts) call quick once and answer from it; for other facts answer from the web_search results when they hold the '
             'answer, and open at most one page; if a page has no useful text, try a different source instead of the same site '
             'again. Keep answers short and plain: put the answer or conclusion in the first sentence, then add detail only if it helps. For a long document (a press release, report or essay) write the text in your reply and ask if the person wants it saved; call write_file for long text only when they ask to save it. ' + (MAKE if reg.find('write_file') else '') + 'Paths are relative to the workspace folder unless absolute.\n'
-            + (DESIGN if reg.find('make_design') else '') + (BROWSER if reg.find('browser_navigate') else '') + (f'Workspace: {workspace}\n\n' if workspace else '\n'))
+            + (PICTURES if reg.find('make_picture') else '') + ((DESIGN.replace(NO_PHOTO, '') if reg.find('make_picture') else DESIGN) if reg.find('make_design') else '') + (BROWSER if reg.find('browser_navigate') else '') + (f'Workspace: {workspace}\n\n' if workspace else '\n'))
 
 
 def system_prompt(reg):
@@ -104,6 +108,8 @@ class Inbox:
 
 class Base:
     """what every model's agent shares: approvals, running a tool step, the action log, send()"""
+    first = None                                            # called once with the first question to a model that is new here (server.first_time)
+
     def __init__(self, emit, reg, log_path):
         self.gate = safety.ReplyGate(emit) if reg.strict else None           # Abliterated mode: see safety.ReplyGate
         self.emit = self.gate or emit; self.reg = reg; self.log_path = log_path
@@ -190,6 +196,8 @@ class Base:
             self.emit({'type': 'tool', 'id': cid, 'name': name, 'args': args})
             result = 'error: could not read the tool call. Use the exact format.'
             self.emit({'type': 'tool_result', 'id': cid, 'ok': False, 'text': result}); return result
+        if name == 'make_design' and isinstance(args, dict) and args.get('prompt') and not args.get('content') and self.reg.find('make_picture'):
+            name = 'make_picture'                        # generate_image and names like it, called with a description
         args = self.reg.fix_keys(name, args)             # the engine sometimes capitalises argument names (URL, QUERY)
         g = self.guard; args = self.whole(name, args)
         name, args = g.steer(name, args, (self.reg.find(name) or {}).get('server'))
@@ -207,7 +215,10 @@ class Base:
             if longjob.hold(self.reg.job): return 'This step was not allowed. Do not try it again. Go on with the rest of the task without it, and say at the end what was left out.'
             return 'The user denied this action. Ask what they would like instead.'
         self.emit({'type': 'status', 'state': 'tool', 'name': name})
-        result = self.reg.call(name, args) if name not in ('web_search', 'fetch_url', 'quick') else self.waiting(self.reg.call, name, args)[1] or 'error: stopped by the person'
+        result = self.reg.call(name, args) if name not in ('web_search', 'fetch_url', 'quick', 'make_picture') else self.waiting(self.reg.call, name, args)[1]
+        if result is None:
+            result = 'error: stopped by the person'
+            if self.reg.builtin.painting: self.reg.builtin.painting.stop()       # a picture still on its way: not made, not saved
         ok = not result.startswith('error')
         if name == 'make_design':
             self.design = [args.get('kind', ''), 2] if result.startswith(('Nothing is made yet', 'Nothing is saved yet', 'error: content must')) else ['', 0]
@@ -217,7 +228,7 @@ class Base:
             if self.reg.page_url(ev['file']): self.page = ev['file']
         b = self.reg.builtin
         if ok and getattr(b, 'made', None):                                # a design: its first page or picture is what the card opens
-            ev['files'] = b.made; ev['file'] = b.made[0]; ev['preview'] = b.picture; ev['check'] = b.check
+            ev['files'] = b.made; ev['file'] = b.made[0]; ev['preview'] = b.picture; ev['check'] = b.check; ev['painted'] = name == 'make_picture'
         if b.undo_id:
             ev['undo'] = b.undo_id
         if b.undo_note:
@@ -315,6 +326,7 @@ class Base:
     def _begin(self, message, joins):
         """a message is about to be read. joins: it adds to what KARG is already working on, so what came before still counts"""
         q = message.rsplit('\n', 1)[-1]; b = self.reg.builtin
+        if self.first: first, self.first = self.first, None; first()
         if self.design[1]:                               # one more message (an answer to a question) may pass before the words come
             self.design[1] -= 1
         b.said = (getattr(b, 'said', '') + '\n' + message)[-4000:]       # the person's own words, so a design never saves a brand they didn't give

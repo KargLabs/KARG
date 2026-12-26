@@ -22,7 +22,9 @@ SPECS = [
     ('web_search', 'Search the web and read the top pages. Returns the lines that answer the question; answer from them', {'query': 'search words'}, ['query']),
     ('fetch_url', 'Read a web page as plain text.', {'url': 'https:// address'}, ['url']),
 ]
-FILE_TOOLS = ('write_file', 'edit_file', 'make_design')      # these change files in the workspace
+PICTURE = ('make_picture', 'Paint a photo, drawing or scene from a description, with the picture model. Takes about a minute. Not for words, logos or flyers: that is make_design',
+           {'prompt': 'what the picture shows: subject, place, light, style, in one full paragraph', 'shape': 'square, wide or tall', 'name': 'short file name'}, ['prompt'])
+FILE_TOOLS = ('write_file', 'edit_file', 'make_design', 'make_picture')      # these change files in the workspace
 NEEDS_APPROVAL = {'run'}   # writes outside the workspace also ask (see Tools.needs_approval)
 
 
@@ -65,7 +67,9 @@ class Tools:
         self.workspace = workspace; self.log = log
         self.online = False                             # True for one command the person just allowed; otherwise it has no internet
         self.strict = False                             # Abliterated mode (safety.py): only the workspace, commands sandboxed
+        self.shared = lambda: False                     # the open chat is shared with a friend (friends.py): the same folder lock
         self.made = []; self.picture = None; self.check = []             # what the last make_design saved, and a preview of it, for the window
+        self.pictures = None; self.painting = None      # the person's own picture server (pictures.py), and the picture being made there
         self.undo = Undo(); self.undo_id = None; self.undo_note = ''        # the last call's undo copy, for the window's Undo button
 
     @contextlib.contextmanager
@@ -81,10 +85,13 @@ class Tools:
             if rec:
                 self.undo_id = self.undo.commit(rec)
 
+    @property
+    def locked(self): return self.strict or self.shared()
+
     def path(self, p):
         p = os.path.expanduser((p or '.').strip())
         p = os.path.normpath(p if os.path.isabs(p) else os.path.join(self.workspace, p))
-        return safety.check_path(p, self.workspace) if self.strict else p
+        return safety.check_path(p, self.workspace) if self.locked else p
 
     def inside(self, p):
         w = os.path.realpath(self.workspace)
@@ -106,6 +113,8 @@ class Tools:
             return '\n'.join(list(d)[2:]) or args.get('new', '')
         if name == 'make_design':
             return clip(args.get('content', '') or args.get('kind', ''), 1500)
+        if name == 'make_picture':
+            return clip(str(args.get('prompt', '')), 1500)
         if name == 'write_file':
             return clip(args.get('content', ''), 1500)
         return json.dumps(args)
@@ -210,6 +219,9 @@ class Tools:
 
     def t_make_design(self, kind='', content='', name='', look='', **lines):
         ask = getattr(self, 'question', '')
+        if design_photo(ask, kind) and self.pictures and self.picture_on() and getattr(self, 'told', None) != ask:
+            self.told = ask
+            return 'error: make_design draws only words, shapes and colors. For this request call make_picture with a prompt that describes the picture.'
         if design_photo(ask, kind) and getattr(self, 'told', None) != ask:       # once per request, so a design is still possible
             self.told = ask
             return ("error: KARG can't make photos, cartoons, illustrations or any picture of a thing, animal or person. It makes designs from words, shapes and colors, and can use the person's own photos. "
@@ -224,6 +236,26 @@ class Tools:
         self.made, self.picture, self.check = d.files, d.preview, d.check
         return r
 
+    picture_on = staticmethod(lambda: True)              # set by the registry: is the tool switched on?
+
+    def t_make_picture(self, prompt='', shape='', name=''):
+        import pictures
+        if not self.pictures: return 'error: no picture model is set up'
+        prompt = ' '.join(str(prompt or '').split()); job = self.painting = pictures.Job(); folder = self.path(pictures.FOLDER)
+        if len(prompt) < 3: return 'error: prompt must describe the picture'
+        if not self.inside(folder): return "error: the pictures folder leads outside this chat's folder"
+        shape = pictures.shape_of(shape)
+        try: data, kind = pictures.draw(self.pictures, prompt[:4000], shape, job)
+        except ValueError as e: return f'error: {e}. Tell the person this in one sentence.'
+        if job.stopped: return 'error: stopped by the person'
+        p = pictures.free_path(folder, name, prompt, kind)
+        with self.keeping(p, 'make_picture'):
+            os.makedirs(folder, exist_ok=True)
+            with open(p, 'xb') as fh: fh.write(data)
+        self.made = [p]
+        return (f'Saved {pictures.FOLDER}/{os.path.basename(p)} ({shape}). The person sees the picture in the chat now. You cannot see it, so do not describe or praise how it came out. '
+                'Say in one short sentence that it is ready. To change it, call make_picture again with a new prompt.')
+
     def redraw(self, p, fresh=None):
         """the words of a design were changed: draw it again"""
         import design
@@ -234,7 +266,7 @@ class Tools:
 
     # ---- terminal ----
     def t_run(self, command):
-        argv, env, tmp = safety.sandboxed(command, self.workspace) if self.strict else (['/bin/zsh', '-lc', command] if self.online else safety.offline(command), None, None)
+        argv, env, tmp = safety.sandboxed(command, self.workspace) if self.locked else (['/bin/zsh', '-lc', command] if self.online else safety.offline(command), None, None)
         rec = self.undo.begin_folder(self.workspace, 'run')
         if rec is None:
             self.undo_note = 'This folder is too large to keep a copy of, so changes made by this command have no Undo.'
@@ -248,7 +280,7 @@ class Tools:
         out = (r.stdout + ('\n' + r.stderr if r.stderr else '')).strip()
         if len(out) > MAX_RESULT:                       # keep the end: errors and results are usually last
             out = '[... start cut]\n' + out[-(MAX_RESULT - 40):]
-        if r.returncode and not self.online and not self.strict:
+        if r.returncode and not self.online and not self.locked:
             out += '\n(This ran without internet, because the person was not asked. If it needs the internet, run it again starting with ONLINE=1 and KARG will ask them.)'
         return f'exit code {r.returncode}\n{out}'.strip()
 
@@ -285,7 +317,7 @@ class Tools:
 
     def t_fetch_url(self, url):
         import fastread
-        if self.strict:
+        if self.locked:
             safety.check_url(url if url.startswith('http') else 'https://' + url)
         return fastread.one_page(url if url.startswith('http') else 'https://' + url, self.question or url)
 

@@ -17,7 +17,7 @@ FINAL = ('STOP: you already have what you need (it is in the results above). Do 
 GITHUB_WORDS = re.compile(r'github|\brepo|repositor|\bcode\b|source|\bissues?\b|pull request|\bprs?\b|commit|branch|gist|'
                           r'\bnpm\b|\bpip\b|package|library|framework|open[- ]source|\bsdk\b|\bapi\b', re.I)
 ACTS = re.compile(r'^(browser_|run_|shell|bash|terminal|command|execute|computer_|click|type_|press_)')          # change something or press something: a repeat can be real
-WRITES = re.compile(r'(write|make_design|edit|create|update|delete|remove|move|rename|add_|push|merge|commit|run_|shell|bash|execute|browser_)')
+WRITES = re.compile(r'(write|make_design|make_picture|edit|create|update|delete|remove|move|rename|add_|push|merge|commit|run_|shell|bash|execute|browser_)')
 SEARCHY = re.compile(r'search|query|find|lookup|look_up')
 
 

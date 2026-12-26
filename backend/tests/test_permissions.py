@@ -86,6 +86,13 @@ class Server:
         try: return json.load(urllib.request.urlopen(urllib.request.Request(s.u + path, json.dumps(b).encode(), {'X-KARG-Token': token}), timeout=10))
         except urllib.error.HTTPError as e: return e.code
     def end(s): s.p.terminate(); s.p.wait(10)
+# ---- a chat shared with a friend ----
+tid = next(e['id'] for e in reg.entries() if e['server'] == 'browser' and e['name'] == 'browser_click'); reg.set_shared(lambda: True)
+check('a chat shared with a friend: commands ask at every level', all(asks(l, 'run', command='touch x') for l in permissions.LEVELS))
+check('... and nothing goes ahead because of the level', not any(reg.goes(n, {}) for n in ('write_file', 'run', 'browser_click', 'execute_command')))
+check('... and installed tools are not there at all', not reg.find(tid) and all(e['kind'] == 'builtin' for e in reg.entries()))
+reg.set_shared(lambda: False)
+
 P = 8973; s = Server(P)
 try:
     check('starts on Ask me first', s.state()['permission'] == {'level': 'ask', 'known': False})
@@ -97,6 +104,9 @@ try:
     json.dump({'o1': {'goal': 'g', 'state': 'stopped', 'idle': 0, 'asks': [q('a', 'browser_click', {}), q('b', 'run', {'command': 'ls'}), q('c', 'run', {'command': 'ls -a'}, True)]}}, open(goal.FILE, 'w'))
     s.post({'level': 'free'}); an = lambda: {a['id']: a['answer'] for a in goal.load()['o1']['asks']}; one = an(); s.post({'level': 'full', 'understood': True}); two = an()
     check('a goal\'s questions the level covers are answered, an Abliterated one is not', one == {'a': 'yes', 'b': None, 'c': None} and two == {'a': 'yes', 'b': 'yes', 'c': None})
+    s.post({'level': 'ask'}); json.dump([{'id': 'o1', 'name': 'O', 'items': [], 'output': 'c1', 'share': {'id': 'x', 'folder': '/tmp/x'}}], open(library.SUPPORT + '/objectives.json', 'w'))
+    json.dump({'o1': {'goal': 'g', 'state': 'stopped', 'idle': 0, 'asks': [q('d', 'run', {'command': 'ls'}), q('e', 'browser_click', {})]}}, open(goal.FILE, 'w')); s.post({'level': 'full', 'understood': True})
+    check('a goal shared with a friend: its questions stay open at Full access', an() == {'d': None, 'e': None})
     check('written down', 'permission level' in open(S + '/actions.log').read())
 finally: s.end()
 s = Server(P + 1)

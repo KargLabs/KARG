@@ -123,8 +123,8 @@ function text(delta) {
   if (!feel.smooth || (!curText && !qtxt)) { appendReply(delta); return; }
   if (!cur) kernMsg(); qtxt += delta; if (!qtimer) qtimer = setInterval(() => drain(false), 70);
 }
-const ICON = { list_dir: '▤', read_file: '¶', write_file: '+', edit_file: '±', make_design: '◆', run: '›', web_search: '⌕', fetch_url: '↗', use_skill: '✦', search_files: '⌕', delete_file: '−' };
-const VERB = { list_dir: 'List', read_file: 'Read', write_file: 'Write', edit_file: 'Edit', make_design: 'Image', run: 'Run', web_search: 'Search', fetch_url: 'Open', search_files: 'Search', delete_file: 'Delete' };
+const ICON = { list_dir: '▤', read_file: '¶', write_file: '+', edit_file: '±', make_design: '◆', make_picture: '◆', run: '›', web_search: '⌕', fetch_url: '↗', use_skill: '✦', search_files: '⌕', delete_file: '−' };
+const VERB = { list_dir: 'List', read_file: 'Read', write_file: 'Write', edit_file: 'Edit', make_design: 'Image', make_picture: 'Picture', run: 'Run', web_search: 'Search', fetch_url: 'Open', search_files: 'Search', delete_file: 'Delete' };
 function mainArg(a) { const v = a.kind && !a.command && !a.path ? [a.name, a.kind].filter(Boolean).join(', ') : a.command || a.path || a.query || a.url || a.name || a.element || a.text || Object.values(a)[0] || ''; return typeof v === 'string' ? v : JSON.stringify(v); }
 function pretty(n) { return String(n || '').replace(/^browser_/, '').replace(/[_.]/g, ' '); }
 const verb = (n) => VERB[n] || (n && n.startsWith('browser_') ? 'Browser' : n === 'use_skill' ? 'Skill' : pretty(n));
@@ -138,7 +138,15 @@ function tool(ev) {
   const t = el('div', 'tool running');
   t.innerHTML = `<button type="button" aria-expanded="false"><span class="ic">${ICON[ev.name] || '•'}</span><span class="name">${esc(verb(ev.name) || 'tool')}</span><span class="arg">${esc((ev.name || '').startsWith('browser_') ? pretty(ev.name) + '  ' + String(mainArg(ev.args || {})) : String(mainArg(ev.args || {})))}</span><span class="state">Working</span></button><pre></pre>`;
   t.querySelector('button').onclick = () => { t.classList.toggle('open'); t.querySelector('button').setAttribute('aria-expanded', t.classList.contains('open')); };
-  tools[ev.id] = t; add(t); stick();
+  tools[ev.id] = t; add(t); stick(); if (ev.name === 'make_picture') painting(t);
+}
+// a picture takes the better part of a minute: count the seconds, so it is clear that something is happening
+function painting(t) {
+  const from = Date.now(), s = t.querySelector('.state'), box = t.appendChild(el('div', 'painting', '<span>Painting your picture. This takes about a minute.</span>'));
+  const id = setInterval(() => {
+    if (!t.classList.contains('running') || !t.isConnected && Date.now() - from > 5000) { clearInterval(id); box.remove(); return; }
+    box.hidden = t.classList.contains('ask'); if (!box.hidden) s.textContent = `${Math.round((Date.now() - from) / 1000)} s`;
+  }, 500);
 }
 // ---- files KARG made: open, preview or save a copy without going into Finder ----
 const fileUrl = (p, dl) => `/api/file?token=${encodeURIComponent(TOKEN)}&path=${encodeURIComponent(p)}${dl ? '&download=1' : ''}`;
@@ -251,7 +259,7 @@ let strictPending = false;
 function approval(ev) {
   const t = tools[ev.id] || (tool(ev), tools[ev.id]);
   t.classList.add('ask'); t.querySelector('.state').textContent = 'Needs your OK';
-  const what = ev.cloud ? cloudAsk(ev) : ev.strict && ['write_file', 'edit_file', 'make_design'].includes(ev.name) ? `${verb(ev.name)} <b>${esc(ev.args.path || ev.args.name || ev.args.kind || '')}</b>?` : ev.name === 'run' ? 'Run this command?' : ev.name === 'write_file' ? `Write <b>${esc(ev.args.path || '')}</b> outside your folder?` : ev.name === 'edit_file' ? `Edit <b>${esc(ev.args.path || '')}</b> outside your folder?` : `Let KARG use <b>${esc(pretty(ev.name))}</b>${ev.server ? ' from ' + esc(ev.server) : ''}?`;
+  const what = ev.cloud ? cloudAsk(ev) : ev.strict && ['write_file', 'edit_file', 'make_design', 'make_picture'].includes(ev.name) ? `${verb(ev.name)} <b>${esc(ev.args.path || ev.args.name || ev.args.kind || '')}</b>?` : ev.name === 'run' ? 'Run this command?' : ev.name === 'write_file' ? `Write <b>${esc(ev.args.path || '')}</b> outside your folder?` : ev.name === 'edit_file' ? `Edit <b>${esc(ev.args.path || '')}</b> outside your folder?` : `Let KARG use <b>${esc(pretty(ev.name))}</b>${ev.server ? ' from ' + esc(ev.server) : ''}?`;
   const box = el('div', 'ask-box', `<div class="q">${what}</div><pre class="preview"></pre><div class="row">
     <button class="btn primary" data-a="allow" type="button">Allow<kbd>↵</kbd></button>
     ${ev.strict || ev.once ? '' : '<button class="btn" data-a="chat" type="button">Allow for this chat</button><button class="btn" data-a="forever" type="button">Always allow</button>'}
@@ -489,7 +497,7 @@ function handle(ev) {
     case 'team': if (typeof crewSet === 'function') crewSet(ev); break;
     case 'agents': if (typeof crewLoad === 'function') crewLoad(); if (typeof libRefresh === 'function') libRefresh(); break;
     case 'waiting': waitingMsg(ev); break;
-    case 'user': waitBox.querySelector(`[data-id="${ev.id}"]`)?.remove(); drawWaiting(); userMsg(ev.text, ev.images, ev.files); setBusy(true); setStatus('Reading', 'busy'); break;
+    case 'user': waitBox.querySelector(`[data-id="${ev.id}"]`)?.remove(); drawWaiting(); { const m = userMsg(ev.text, ev.images, ev.files); if (ev.to) m.prepend(Object.assign(el('div', 'said'), { textContent: friendSaid(ev.to, '') })); stick(true); } setBusy(true); setStatus('Reading', 'busy'); break;
     case 'status':
       if (ev.state === 'loading' && /Switching/.test(ev.label || '')) switching = true;
       if (ev.state === 'stopping') { stopping = true; setStatus('Stopping', 'busy'); break; }
@@ -512,6 +520,9 @@ function handle(ev) {
     case 'approval': approval(ev); setStatus('Waiting for you', 'busy'); break;
     case 'tool_result': toolResult(ev); traceKick(); break;
     case 'result': resultCard(ev); break;
+    case 'friends': if (typeof friendLoad === 'function') friendLoad(); break;
+    case 'friend': friendMsg(ev); break;
+    case 'friend_files': friendFiles(ev); break;
     case 'question': closeMsg(); add(goalAsk(ev)); stick(); break;
     case 'answered': goalAnswer(ev); break;
     case 'goal_step': goalStep(ev); break;
@@ -563,7 +574,12 @@ async function api(path, body) {
 }
 
 // ---------- input ----------
-function grow() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 220) + 'px'; syncSend(); }
+// more than one line of text gets the whole width of the box, above the buttons
+function grow() {
+  const box = $('composer'), fit = () => { input.style.height = 'auto'; return input.scrollHeight; };
+  box.classList.remove('long'); let h = fit(); if (h > 2.4 * parseFloat(getComputedStyle(input).fontSize) + 16) { box.classList.add('long'); h = fit(); }
+  input.style.height = Math.min(h, 220) + 'px'; syncSend();
+}
 input.addEventListener('input', () => { grow(); schedulePrefill(); });
 // read-while-writing: after a pause, the finished sentences go to the model, so sending has less left to read
 let pfTimer = null, pfLast = '';
@@ -601,11 +617,12 @@ function submit() {
   if (pics.length) {
     if (phase !== 'ready') return;
     const images = pics.map((p) => ({ name: p.name, data: p.data, whole: wholeDoc })); pics = []; wholeDoc = false; drawTray();
-    input.value = ''; grow(); send({ text: t, images }); if (!busy) instant(); return;
+    input.value = ''; grow(); send({ text: t, images, ...toWho() }); if (!busy && toWho().to !== 'friend') instant(); return;
   }
   if (phase !== 'ready') { if (phase === 'loading') { input.value = ''; grow(); queued.push({ text: t, el: userMsg(t) }); setStatus('Getting ready, your message is next', 'busy'); } return; }
-  input.value = ''; grow(); send({ text: t }); if (!busy) instant();
+  input.value = ''; grow(); send({ text: t, ...toWho() }); if (!busy && toWho().to !== 'friend') instant();
 }
+const toWho = () => $('friend-to').hidden ? {} : { to: $('friend-to').value };          // in a chat shared with a friend (friends.js)
 $('stop').onclick = () => { setStatus('Stopping', 'busy'); api('/api/stop'); };
 $('new').onclick = () => { const f = pageNow === 'folder' ? pageArg : null; f ? newChat(f) : showPage('start'); };       // a chat always starts in a folder: the one on screen, or the one they pick
 // ---------- folder picker: the folders used last, and the Mac's own window for any other ----------
@@ -653,7 +670,7 @@ function setModel(label) { renderModelName($('model-name'), label, true); }
 const menu = $('model-menu');
 async function openMenu() {
   menu.hidden = false; $('model').setAttribute('aria-expanded', 'true');
-  menu.innerHTML = '<div class="empty-note">Looking for models on this Mac…</div>';
+  menu.innerHTML = '<div class="empty-note">Looking for models on this Mac…</div>'; menuFit();
   const d = await getj('/api/models'); if (!d) { menu.innerHTML = '<div class="empty-note">Could not list models.</div>'; return; }
   const groups = {};
   d.models.forEach((m) => (groups[m.server] = groups[m.server] || []).push(m));
@@ -687,8 +704,15 @@ async function openMenu() {
     menu.appendChild(de);
     }
   }
-  const first = menu.querySelector('button'); if (first) first.focus();
+  menuFit(); const first = menu.querySelector('button'); if (first) first.focus();
 }
+// in the top bar the list opens under the button, moved left and made shorter where the window would cut it off
+function menuFit() {
+  menu.style.left = menu.style.maxHeight = ''; const bar = $('model-pick').closest('.bar'); if (!bar || menu.hidden) return;
+  const at = $('model-pick').getBoundingClientRect(), room = bar.getBoundingClientRect().right - 8 - at.left - menu.offsetWidth;
+  menu.style.left = Math.min(0, room) + 'px'; menu.style.maxHeight = Math.min(innerHeight * .6, innerHeight - at.bottom - 14) + 'px';
+}
+addEventListener('resize', menuFit);
 function closeMenu() { menu.hidden = true; $('model').setAttribute('aria-expanded', 'false'); }
 $('model').onclick = (e) => { e.stopPropagation(); closeFolders(); if (typeof closeSpeed === 'function') closeSpeed(); closePerm(); menu.hidden ? openMenu() : closeMenu(); };
 document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) closeMenu(); });
@@ -808,9 +832,9 @@ function drawTools() {
     const list = el('div', 'list');
     tl.forEach((t) => {
       const r = el('div', 'trow', `<div class="grow"><div class="n"></div><div class="dd"></div></div><label><input type="checkbox"> Always allow</label>`);
-      r.querySelector('.n').textContent = t.name === 'make_design' ? 'image generator' : t.name; r.querySelector('.dd').textContent = t.desc; r.querySelector('.dd').title = t.desc;
+      r.querySelector('.n').textContent = t.name === 'make_design' ? 'image generator' : t.name === 'make_picture' ? 'picture model' : t.name; r.querySelector('.dd').textContent = t.desc; r.querySelector('.dd').title = t.desc;
       const al = r.querySelector('label input'); al.checked = t.always || (!d.strict && t.readonly);
-      al.disabled = d.strict || t.readonly || (t.kind === 'builtin' && !['run', 'write_file', 'edit_file', 'make_design'].includes(t.name));
+      al.disabled = d.strict || t.readonly || (t.kind === 'builtin' && !['run', 'write_file', 'edit_file', 'make_design', 'make_picture'].includes(t.name));
       al.closest('label').title = d.strict ? (t.always ? 'Reading the web never asks' : 'Not available with Abliterated models') : al.disabled ? 'This tool only reads, so it never asks' : 'Use without asking each time';
       al.onchange = () => api('/api/tools/always', { id: t.id, on: al.checked });
       r.appendChild(sw(t.on, (v) => api('/api/tools/toggle', { id: t.id, on: v }).then(refreshTools), 'Use ' + t.name));

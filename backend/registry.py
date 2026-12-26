@@ -276,11 +276,12 @@ WRITE = r"""async (page) => {
 
 class Registry:
     def __init__(self, workspace, log, emit=lambda e: None):
-        self.builtin = Tools(workspace, log); self.builtin.web_on = lambda: self.find("web_search") is not None; self.builtin.page_url = self.page_url; self.log = log; self.emit = emit
+        self.builtin = Tools(workspace, log); self.builtin.web_on = lambda: self.find("web_search") is not None; self.builtin.picture_on = lambda: self.find('make_picture') is not None; self.builtin.page_url = self.page_url; self.log = log; self.emit = emit
         self.skills = Skills(); self.servers = {}; self.status = {}; self.lock = threading.RLock()
         self.cfg = {'servers': {}, 'always': [], 'tools_off': [], 'strict_on': [], 'strict_off': []}
         self.strict = False                             # Abliterated mode: see safety.py
         self.level = 'ask'                              # how much goes ahead without asking (permissions.py); set by the server from the person's choice
+        self.shared = self.builtin.shared               # the open chat is shared with a friend: only the built-in tools, and only its folder (friends.py)
         self.job = None; self.keep_on = False           # a long task (longjob.py), and whether a model at its step limit is told to go on
         self.trace_ok = True; self.in_task = False      # the person's history from other AI tools: only for the owner's own models (handoff.allowed), never in agent tasks
         self.out = outbound.Outbound()                  # asks before private data leaves the Mac
@@ -298,6 +299,10 @@ class Registry:
         with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as fh:     # may hold tokens: owner only
             json.dump(cfg, fh, indent=1)
         os.replace(tmp, CONFIG)
+
+    def set_shared(self, f):
+        """f(): is the open chat shared with a friend?"""
+        self.shared = self.builtin.shared = f
 
     def set_strict(self, on):
         self.strict = self.builtin.strict = bool(on); self.new_chat()
@@ -452,7 +457,7 @@ class Registry:
     def entries(self, include_off=False):
         """[{id, kind, server, name, desc, schema, on, always, readonly}] in a stable order"""
         out, seen = [], set()
-        for n, d, params, req in SPECS:
+        for n, d, params, req in SPECS + ([builtin_tools.PICTURE] if self.builtin.pictures and not self.shared() else []):
             out.append({'id': n, 'kind': 'builtin', 'server': None, 'name': n, 'desc': d, 'schema': schema_of(params, req),
                         'on': n not in self.cfg['tools_off'], 'readonly': n in ('list_dir', 'read_file', 'search_doc', 'web_search', 'fetch_url', 'quick')})
         if self.lazy_servers():
@@ -492,6 +497,9 @@ class Registry:
         if not self.trace_ok:
             for e in out:
                 if e['server'] == handoff.SERVER: e['on'] = False
+        if self.shared():                               # nothing of the person's that is not in this folder: no installed tools, skills or history
+            for e in out:
+                if e['kind'] != 'builtin' or e['id'] in ('use_tools', 'use_skill'): e['on'] = False
         return out if include_off else [e for e in out if e['on']]
 
     def web_read(self, e):
@@ -506,7 +514,7 @@ class Registry:
 
     def look_back(self, text, skip=''):
         """a question about the person's own chats: what KARG found by itself (handoff.lookup), under the same limits as search_history"""
-        if not self.trace_ok or self.in_task or not handoff.about(text) or not any(self.history_read(e) for e in self.entries()):
+        if not self.trace_ok or self.in_task or self.shared() or not handoff.about(text) or not any(self.history_read(e) for e in self.entries()):
             return None
         try:
             self.servers[handoff.SERVER].call('recent_chats', {'limit': 1})      # KARG Trace takes in the newest chats first
@@ -549,6 +557,8 @@ class Registry:
         lazy = self.lazy_servers()
         if self.strict:
             lazy &= {e['server'] for e in self.entries()}
+        if self.shared():
+            lazy = set()
         es = sorted(enumerate(self.entries()), key=lambda ie: (1, ie[1]['server'], ie[1]['id']) if ie[1]['server'] else (0, '', ie[0]))   # the same order every launch, whichever tool server answers first
         es = [e for _, e in es]
         lines = [compact(e['id'], e['desc'], e['schema']) for e in es if e['server'] not in lazy]
@@ -557,7 +567,7 @@ class Registry:
                 for n in sorted(lazy)]
         if more:
             block += '\n\nMore tools (call use_tools with the group name first to see their arguments, then call them as usual):\n' + '\n'.join(more)
-        sk = self.skills.list() if not self.strict or self.find('use_skill') else []
+        sk = self.skills.list() if self.find('use_skill') else []
         if sk:
             block += '\n\nSkills (call use_skill with the name before a task that matches one):\n' + '\n'.join(
                 f'- {s["name"]}: {short(s["description"], 80)}' for s in sk)
@@ -607,6 +617,7 @@ class Registry:
 
     def goes(self, name, args):
         """may this step go ahead without a question because of the level the person chose? name: the tool's own name"""
+        if self.shared(): return False                  # a friend's words feed into this chat: here every step that would ask, asks (friends.py)
         return not self.strict and permissions.goes(self.level, name, args or {}, self.builtin.workspace)
 
     def out_why(self, e, args):
@@ -640,6 +651,8 @@ class Registry:
             return 'This installed tool runs outside the folder lock.'
         if n == 'run':
             return 'It can only touch your folder and has no internet.'
+        if n == 'make_picture':
+            return 'This sends the description to your picture server.'
         if n in builtin_tools.FILE_TOOLS and self.outside:
             return 'This chat has read outside text, which can carry hidden instructions.'
         return None
@@ -740,6 +753,8 @@ class Registry:
             off = next((x for x in self.entries(True) if x['id'] == tid), None)
             if off and off['server'] == handoff.SERVER and not self.trace_ok:
                 return 'error: the history from other AI tools is private, and this model runs on a server that is not the person\'s own. They can ask again with one of their own models.'
+            if off and self.shared():
+                return f'error: the tool {tid} is off in this chat, because it is shared with a friend.'
             if off and self.strict:
                 return f'error: the tool {tid} is off in Abliterated mode. The person can turn it on under Tools.'
             return f'error: the tool {tid} is switched off' if off else f'error: unknown tool {tid}'
