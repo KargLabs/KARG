@@ -1980,7 +1980,8 @@ class H(BaseHTTPRequestHandler):
             ms, err = model_list()
             for m in ms:
                 m['strict'] = safety.is_strict('kern:' + m['id'])
-            return self._json(200, {'models': ms, 'error': err, 'strict_ok': bool(settings.get('strict_ok'))})
+            import license
+            return self._json(200, {'models': ms, 'error': err, 'strict_ok': bool(settings.get('strict_ok')), 'license': license.status()})
         if u.path == '/api/plan':                            # the unlock screen: prices, and which models this Mac can run
             if not self._authed(qs):
                 return self._json(403, {'error': 'forbidden'})

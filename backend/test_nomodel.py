@@ -17,6 +17,8 @@ try:
     assert post('/api/model', {'id': 'agent:claude'}).get('code') == 403; post('/api/cloud/consent', {'id': 'agent:claude'}); assert post('/api/model', {'id': 'agent:claude'}).get('ok')
     until(lambda: any(e['type'] == 'ready' for e in ev)); send('hello'); assert any('Claude part.' in str(e.get('delta')) for e in ev); print('ok  the person\'s own account answers')
     assert post('/api/model', {'id': 'kern'}).get('code') == 403; print('ok  and still opens none of KARG\'s models')
+    import urllib.request; d = json.loads(urllib.request.urlopen(f'http://127.0.0.1:{PORT}/api/downloads?token=t').read())      # Download more models: the window must know there is no pass yet
+    assert d['models'] == [] and d['license']['on'] and not d['license']['ok']; print('ok  the model list says that this Mac has no pass yet, so the window offers the free start')
     p.terminate(); p.wait(); go(); until(lambda: phase() == 'ready' or any(e['type'] == 'ready' for e in ev)); print('ok  the choice survives a restart')
 finally:
     p and p.terminate()

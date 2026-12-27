@@ -15,7 +15,7 @@ One Mac app for all your AI. KARG works with your own Claude, Antigravity, Copil
 - **Also:** files with Undo, web search, a built-in browser, websites and graphics, and your own Ollama or LM Studio models.
 
 ## Install it
-Download [KARG-0.7.4.dmg](https://github.com/KargLabs/KARG/releases/latest/download/KARG-0.7.4.dmg), open it, and drag KARG to Applications. You need a Mac with an Apple chip and macOS 14 or newer.
+Download [KARG-0.7.5.dmg](https://github.com/KargLabs/KARG/releases/latest/download/KARG-0.7.5.dmg), open it, and drag KARG to Applications. You need a Mac with an Apple chip and macOS 14 or newer.
 
 ## Build it
 You need a Mac with an Apple chip, macOS 14 or newer, Xcode's Command Line Tools and Python 3.12 or newer. Node.js 22.15 or newer adds shared history.

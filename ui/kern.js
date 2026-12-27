@@ -317,7 +317,8 @@ function showLicense(st, keyOnly) {
     <p class="fine">Keys are for the larger models, which are not in this open source version. Each key works on a set number of Macs. To move it, deactivate the old Mac from KARG's model menu first.</p>
     ${keyOnly ? '<button class="ghost" id="lic-back" type="button">Back to models</button>' : '<button class="ghost" id="lic-paid" type="button">Already paid on another Mac?</button>'}`));
   if (!keyOnly) { $('lic-paid').hidden = true; $('lic-paid').onclick = showMove; getj('/api/plan').then((d) => { if (d && d.on && d.move && $('lic-paid')) $('lic-paid').hidden = false; }).catch(() => {}); }
-  if (!keyOnly) setup.appendChild(otherWays());
+  const started = () => { if (phase === 'needs_license') { clearSetup(); setStatus('Starting', 'busy'); } else backToModels(); };      // opened from the model menu: on to the list
+  if (!keyOnly) { if (fromChat) { setup.appendChild(backToChat()); setTimeout(showTop, 0); } else setup.appendChild(otherWays()); }
   const oops = (t) => { $('lic-err').hidden = false; $('lic-err').textContent = t; };
   const ask = (path, body) => fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-KARG-Token': TOKEN }, body: JSON.stringify(body) }).then((x) => x.json()).catch(() => ({ ok: false, error: 'KARG could not reach its backend.' }));
   if (st && st.problem) oops(st.problem);
@@ -325,7 +326,7 @@ function showLicense(st, keyOnly) {
   else $('lic-free').onclick = async () => {
     const f = $('lic-free'); f.disabled = true; f.textContent = 'Starting'; $('lic-err').hidden = true;
     const r = await ask('/api/license/free', {});
-    if (r.ok) { clearSetup(); setStatus('Starting', 'busy'); } else { f.disabled = false; f.textContent = 'Start with KARG 35B'; oops(r.error); }
+    if (r.ok) started(); else { f.disabled = false; f.textContent = 'Start with KARG 35B'; oops(r.error); }
   };
   const k = $('lic-key');
   k.addEventListener('input', () => {                    // shape typed or pasted keys as KERN-XXXXX-...
@@ -338,7 +339,7 @@ function showLicense(st, keyOnly) {
     go.disabled = false; go.textContent = 'Activate';
     if (!r.ok) { oops(r.error); k.focus(); }
     else if (keyOnly) backToModels();
-    else { clearSetup(); setStatus('Starting', 'busy'); }
+    else started();
   };
   lockComposer(true); setTimeout(() => (keyOnly ? k : $('lic-free')).focus(), 30);
 }
@@ -346,7 +347,12 @@ function showLicense(st, keyOnly) {
 let fromChat = false;                  // opened from the model menu while a model is running: offer the way back
 function backToChat() { const b = el('button', 'ghost', 'Back to chat'); b.type = 'button'; b.onclick = () => location.reload(); return b; }
 function showTop() { if (setup) setup.scrollIntoView({ block: 'start' }); }     // in a chat the panel is added below the messages
-async function backToModels() { const x = await getj('/api/downloads'); if (x) { phase = 'needs_model'; clearSetup(); showSetup(true, x.models, x.error); } }
+async function backToModels() {
+  const x = await getj('/api/downloads').catch(() => null); if (!x) return toast('KARG could not open the model list. Try again.');
+  phase = 'needs_model'; clearSetup();
+  if (x.license && x.license.on && !x.license.ok) showLicense(x.license);      // no pass on this Mac yet, as with only the person's own AI accounts: the free start or a key comes first
+  else showSetup(true, x.models, x.error);
+}
 
 // model list: what this license may download (the list grows as models are added on the server)
 function renderModelName(node, label, compact = false) {
@@ -416,6 +422,7 @@ function showSetup(urlSet, models, err) {
     box.appendChild(c);
   });
   $('dl-pause').onclick = () => api('/api/download_stop');
+  if (err && !list.length) { const b = el('button', 'btn', 'Try again'); b.type = 'button'; b.onclick = backToModels; $('dl-err').after(b); }      // no list, as without internet
   const msg = err || (urlSet === false ? 'The download link is not set up in this build yet.' : '');
   if (msg) { $('dl-err').hidden = false; $('dl-err').textContent = msg; }
   lockComposer(true);
@@ -692,7 +699,7 @@ async function openMenu() {
   if (!d.models.some((m) => m.base)) menu.appendChild(el('div', 'empty-note')).textContent =
     'Other local models show up here when Ollama, LM Studio or a llama.cpp server is running on this Mac.';
   const more = el('button', '', '<span class="tick"></span><span>Download more models…</span>'); more.type = 'button';
-  more.onclick = () => { closeMenu(); if (!busy) { fromChat = fromChat || phase === 'ready'; backToModels(); } };
+  more.onclick = () => { closeMenu(); if (busy) return toast('Wait for KARG to finish this reply first.'); fromChat = fromChat || phase === 'ready'; backToModels(); };
   menu.appendChild(more);
   if (d.license && d.license.on) {
     menu.appendChild(el('div', 'grp')).textContent = 'Your plan';
