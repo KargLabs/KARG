@@ -388,11 +388,11 @@ function showSetup(urlSet, models, err) {
     <h1>${list.length > 1 ? 'Choose a model' : "Download KARG's model"}</h1>
     <p>KARG's models run on this Mac. It's a one-time download; after that, KARG works without the internet.</p>
     <div class="capacity" id="device-capacity"></div>
-    <div class="mlist" id="mlist"></div>
     <div class="dl">
       <div class="progress" hidden><div class="track"><i id="dl-bar"></i></div><div class="dl-meta"><span id="dl-text">Starting</span><button class="ghost" id="dl-pause" type="button">Pause</button></div></div>
-      <p class="dl-err" id="dl-err" hidden></p>
+      <p class="dl-err" id="dl-err" role="alert" hidden></p>
     </div>
+    <div class="mlist" id="mlist"></div>
     <p class="fine">You can pause and pick up where you left off.</p>`));
   setup.dataset.kind = 'models';
   if (fromChat) { setup.appendChild(backToChat()); setTimeout(showTop, 0); } else setup.appendChild(otherWays());
@@ -410,14 +410,14 @@ function showSetup(urlSet, models, err) {
       box.appendChild(heading);
       tier = ram;
     }
-    const c = el('div', 'mcard', `<div class="grow"><div class="t"></div><div class="d"></div></div>`);
+    const c = el('div', 'mcard', `<div class="grow"><div class="t"></div><div class="d"></div></div>`); c.dataset.card = m.id;
     renderModelName(c.querySelector('.t'), m.name.replace(/ · [0-9]+ GB RAM tier$/, ''));
     c.querySelector('.d').textContent = modelCost(m.id || 'kern') || m.description || '';
     if (!m.installed && m.size) c.querySelector('.grow').appendChild(el('div','download-size')).textContent = gb(m.size) + ' GB download' + (['qwen35-122b','qwen35-122b-abliterated'].includes(m.id) ? ' · Allow 72 GB free for setup' : '');
     if (m.locked) { const b = el('button', 'btn', 'Unlock'); b.type = 'button'; b.setAttribute('aria-label', 'Unlock ' + m.name); b.onclick = showUnlock; c.appendChild(b); }
     else if (m.installed) c.appendChild(el('span', 'added')).textContent = 'Downloaded';
     else { const b = el('button', 'btn' + (m.default || list.length === 1 ? ' primary' : ''), 'Download'); b.type = 'button'; b.dataset.model = m.id;
-      b.onclick = async () => { if (m.strict && !(await getj('/api/downloads')).strict_ok && !(await askAdult())) return; setupState('downloading'); fromChat = false; api('/api/download', { model: m.id || undefined }); }; c.appendChild(b);
+      b.onclick = async () => { if (m.strict && !(await getj('/api/downloads')).strict_ok && !(await askAdult())) return; startDownload(m.id); }; c.appendChild(b);
       if (ram > 8) mem.then((d) => { if (d?.total && Math.round(d.total / 2**30) < ram) { b.disabled = true; delete b.dataset.model; b.textContent = 'Needs ' + ram + ' GB RAM'; } }); }
     box.appendChild(c);
   });
@@ -425,9 +425,24 @@ function showSetup(urlSet, models, err) {
   if (err && !list.length) { const b = el('button', 'btn', 'Try again'); b.type = 'button'; b.onclick = backToModels; $('dl-err').after(b); }      // no list, as without internet
   const msg = err || (urlSet === false ? 'The download link is not set up in this build yet.' : '');
   if (msg) { $('dl-err').hidden = false; $('dl-err').textContent = msg; }
+  if (dlModel) placeDownload();
   lockComposer(true);
 }
 function hideSetup() { if (setup) { setup.remove(); setup = null; log.appendChild(emptyTpl.cloneNode(true)); wireChips(); } lockComposer(false); }
+// the progress, or why it stopped, belongs right under the model that was clicked: below the whole list nobody sees it
+let dlModel = null;
+function placeDownload() {
+  if (!setup || !setup.querySelector('.dl')) return;
+  const c = [...setup.querySelectorAll('[data-card]')].find((x) => x.dataset.card === dlModel), d = setup.querySelector('.dl');
+  if (c && c.nextElementSibling !== d) c.after(d);
+  if (c) c.scrollIntoView({ block: 'nearest' });
+  d.scrollIntoView({ block: 'nearest' });
+}
+async function startDownload(id) {
+  dlModel = id; fromChat = false; $('dl-bar').style.width = '0'; $('dl-text').textContent = 'Starting'; $('dl-pause').hidden = false; setupState('downloading'); placeDownload();
+  const r = await post('/api/download', { model: id || undefined }).catch(() => ({ error: 'offline' }));
+  if (!r.ok) downloadEv({ state: 'error', text: r.error === 'not now' ? 'KARG is busy with something else right now. Wait until it finishes, then try again.' : 'KARG could not start the download. Quit KARG, open it again and try once more.' });
+}
 function setupState(st) {
   if (!setup || !setup.querySelector('.progress')) return;
   const pr = setup.querySelector('.progress');
@@ -438,7 +453,7 @@ function setupState(st) {
 }
 function downloadEv(ev) {
   if (!setup || setup.dataset.kind !== 'models') showSetup();
-  if (ev.state === 'checking') { setupState('downloading'); $('dl-text').textContent = 'Checking the download'; setStatus('Downloading the model', 'busy'); }
+  if (ev.state === 'checking') { if (ev.model) dlModel = ev.model; setupState('downloading'); placeDownload(); $('dl-text').textContent = 'Checking the download'; setStatus('Downloading the model', 'busy'); }
   else if (ev.state === 'downloading') {
     setupState('downloading'); $('dl-bar').style.width = (100 * ev.done / ev.total).toFixed(1) + '%';
     const mins = ev.eta == null ? '' : ev.eta > 90 ? `about ${Math.round(ev.eta / 60)} min left` : 'less than 2 min left';
@@ -446,7 +461,7 @@ function downloadEv(ev) {
     setStatus('Downloading the model', 'busy');
   }
   else if (ev.state === 'paused') { setupState('paused'); setStatus('Download paused', ''); }
-  else if (ev.state === 'error') { setupState('error'); $('dl-err').hidden = false; $('dl-err').textContent = ev.text; setStatus('Download stopped', 'err'); }
+  else if (ev.state === 'error') { setupState('error'); $('dl-err').hidden = false; $('dl-err').textContent = ev.text; placeDownload(); setStatus('Download stopped', 'err'); }
   else if (ev.state === 'done') { $('dl-bar').style.width = '100%'; $('dl-text').textContent = 'Downloaded. Starting KARG'; $('dl-pause').hidden = true; setStatus('Loading the model', 'busy'); }
 }
 
